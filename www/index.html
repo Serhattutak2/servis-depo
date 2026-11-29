@@ -294,15 +294,23 @@ function offlineNote(){return S.offline?`<div class="notice bad">Kayıtlar telef
 function vHome(){
   return `${offlineNote()}<section class="stack">${homeSearch()}</section><div id="homeBody" class="stack" style="gap:18px">${homeBody()}</div>`;
 }
-function homeSearch(){return `<div class="withmic"><input id="q" class="huge" type="search" placeholder="Ne arıyorsun? ör. ford balata" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;}
+function homeSearch(){return `<div class="withmic"><input id="q" class="huge" type="search" placeholder="Ne arıyorsun? ör. balata, megane 2012" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;}
 function homeBody(){
   const q=norm(S.q);
-  const search=`<div class="withmic"><input id="q" class="huge" type="search" placeholder="Ne arıyorsun? ör. ford balata" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;
+  const search=`<div class="withmic"><input id="q" class="huge" type="search" placeholder="Ne arıyorsun? ör. balata, megane 2012" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;
   if(q){
     const words=q.split(" ");
-    const res=[...S.products.values()].filter(p=>{const h=norm([p.name,p.brand,p.partNo,p.vehicle,p.category,(p.codes||[]).join(" ")].join(" "));return words.every(w=>h.includes(w));})
-      .sort((a,b)=>qtyOf(b)-qtyOf(a)).slice(0,30);
+    const hay=p=>norm([p.name,p.brand,p.partNo,p.vehicle,p.category,(p.codes||[]).join(" ")].join(" "));
+    // Aramada araç varsa ("megane 2012 balata"): araca uyan parçaları da bul, kalan kelimelerle süz
+    const car=searchCar(S.q),fit=new Map();
+    if(car){const rest=words.filter(w=>!car.words.has(w));
+      S.products.forEach(p=>{if(!p.vehicle)return;const sc=PDB.fitScore(p.vehicle,car.name,car.year);if(sc>0&&rest.every(w=>hay(p).includes(w)))fit.set(p.id,sc);});}
+    // araç aranırken, uyumlu araç yazısında aynı model başka kasa/yıl olarak geçiyorsa gösterme (Megane II parçası ≠ Megane III)
+    const clash=p=>car&&p.vehicle&&!fit.has(p.id)&&PDB.vehicles(p.vehicle).some(v=>car.name.startsWith(v.make+" "+v.model));
+    const res=[...S.products.values()].filter(p=>fit.has(p.id)||(words.every(w=>hay(p).includes(w))&&!clash(p)))
+      .sort((a,b)=>((fit.get(b.id)||0)-(fit.get(a.id)||0))||(qtyOf(b)-qtyOf(a))).slice(0,30);
     return `<section class="stack">
+      ${car&&fit.size?`<div class="notice ok" style="font-size:14px"><b>${esc(car.label)}</b> aracına uyan ${fit.size} parça bulundu.</div>`:""}
       ${res.length?`<div class="list">${res.map(findItem).join("")}</div>`:`<div class="card empty">“${esc(S.q)}” depoda kayıtlı değil.<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="prod-new">Yeni ürün kartı aç</button></div></div>`}
     </section>`;
   }
@@ -350,6 +358,50 @@ function delAsk(ids){
     <div class="list">${ps.slice(0,8).map(p=>`<div class="item" style="cursor:default"><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${esc(p.brand||"")}</div></div><b>${qtyOf(p)}</b></div>`).join("")}${ps.length>8?`<div class="item muted" style="cursor:default">… ve ${ps.length-8} ürün daha</div>`:""}</div>
     ${stock?`<div class="notice warn">Depoda toplam <b>${stock}</b> adet görünüyor. Silince stoktan da düşer; aylık raporda “Silindi” olarak kalır.</div>`:""}
     <div class="grid2"><button class="btn danger big" data-act="del-ok">Evet, sil</button><button class="btn big" data-act="close">Vazgeç</button></div>`);
+}
+function vehFillTargets(){return [...S.products.values()].filter(p=>!String(p.vehicle||"").trim()&&(p.partNo||(p.codes||[]).length||p.notes));}
+function vehFillHtml(){
+  const F=S.vehFill,n=vehFillTargets().length;
+  if(F&&F.running)return `<div class="notice info" id="vehFill"><div class="row"><span class="spin" aria-hidden="true"></span><span class="grow">Uyumlu araçlar aranıyor: <b>${F.done}/${F.total}</b>${F.cur?` · ${esc(F.cur)}`:""}</span><button class="btn sm" data-act="veh-fill-stop">Durdur</button></div></div>`;
+  const last=F&&F.msg?`<div class="notice ${F.bad?"warn":"ok"}" style="font-size:14px">${esc(F.msg)}</div>`:"";
+  if(!n)return last;
+  return `${last}<div class="notice info"><div style="margin-bottom:8px"><b>${n} ürünün “uyumlu araçlar” bilgisi boş.</b> Boş olunca iş emrinde “bu araca uyanlar” listesine gelmezler.</div>
+    <button class="btn sm pri" data-act="veh-fill">Parça numarasından internette bul</button></div>`;
+}
+async function vehFillRun(){
+  const list=vehFillTargets();if(!list.length)return;
+  const online=navigator.onLine&&!!aiKey();
+  S.vehFill={running:true,done:0,total:list.length,found:0,cur:"",stop:false};render();
+  const draw=()=>{const e=$("#vehFill");if(e)e.outerHTML=vehFillHtml();};
+  let err="";
+  for(const p of list){
+    if(S.vehFill.stop)break;
+    S.vehFill.cur=p.partNo||p.name;draw();
+    let veh="",oe=[];
+    // 1) internetsiz: not/kod alanındaki araç adları ve OE numaraları
+    try{const D=PDB.decode([p.name,p.brand,p.partNo,(p.codes||[]).join(" "),p.notes].filter(Boolean).join("\n"));veh=D.summary.vehicles.join(", ")||[...new Set(D.oes.map(o=>o.model).filter(Boolean))].join(", ");}catch{}
+    // 2) yapay zekâ + Google araması
+    if(!veh&&online&&(p.partNo||(p.codes||[])[0])){
+      try{const j=await geminiIdentify({serial:p.partNo||"",code:(p.codes||[])[0]||"",hint:[p.brand,p.name].filter(Boolean).join(" ")});
+        const cars=(j.uyumlu_araclar||[]).filter(c=>c&&(c.model||c.marka));veh=cars.map(aiCarText).join(", ");oe=j.oe_numaralari||[];}
+      catch(e){err=String(e.message||e);if(/limit|anahtar/i.test(err))break;}
+      await new Promise(r=>setTimeout(r,4000));
+    }
+    if(veh){const up={vehicle:veh};if(oe.length&&!p.notes)up.notes="OE: "+oe.join(", ");try{await db.doc("products/"+p.id).update(up);S.vehFill.found++;}catch(e){console.warn(e);}}
+    S.vehFill.done++;draw();
+  }
+  const F=S.vehFill;
+  S.vehFill={running:false,msg:`${F.done} ürüne bakıldı, ${F.found} tanesinin uyumlu araçları yazıldı.${!online?" İnternet ya da yapay zekâ anahtarı olmadığı için sadece kutudan okunan bilgilere bakıldı.":""}${err?" Son hata: "+err:""}`,bad:!!err||!F.found};
+  render();
+}
+function searchCar(q){
+  if(!window.PDB)return null;
+  const v=PDB.vehicles(q)[0];if(!v)return null;
+  const ym=String(q).match(/\b(19[89]\d|20[0-3]\d)\b/),year=ym?ym[1]:"";
+  const words=new Set([...norm(v.make).split(" "),...norm(v.model).split(" "),...(v.gen?norm(v.gen).split(/[ \/]/):[]),...(year?[year]:[])]);
+  ["vw","mercedes","benz","4","3","2","1","5","6","7","8","i","ii","iii","iv","v","vi","vii"].forEach(w=>{if(norm(q).split(" ").includes(w))words.add(w);});
+  const gen=v.gen?" "+v.gen.split(" ")[0]:"";
+  return {name:v.make+" "+v.model+gen,year,words,label:[v.make,v.model,v.gen,year].filter(Boolean).join(" ")};
 }
 function findItem(p){
   const [k]=stat(p),l=locsOf(p);
@@ -778,7 +830,7 @@ function vAyar(){
   } else {
     const ps=[...S.products.values()].sort((a,b)=>a.name.localeCompare(b.name,"tr")),sel=S.delSel;
     b=`<div class="row"><button class="btn grow" data-act="prod-new">+ Elle ürün ekle</button>${ps.length?(sel?`<button class="btn" data-act="del-mode">Vazgeç</button>`:`<button class="btn danger" data-act="del-mode">Ürün sil</button>`):""}</div>
-    ${sel?`<div class="notice warn">Silinecek ürünlere dokun, sonra alttaki “Sil” butonuna bas.</div>`:""}
+    ${sel?`<div class="notice warn">Silinecek ürünlere dokun, sonra alttaki “Sil” butonuna bas.</div>`:vehFillHtml()}
     ${ps.length?`<div class="list">${ps.map(p=>sel?delItem(p):prodRow(p)).join("")}</div>`:`<div class="card empty">Ürün yok.</div>`}
     ${sel&&sel.size?`<button class="btn danger big" data-act="del-ask" style="position:sticky;bottom:calc(96px + env(safe-area-inset-bottom,0px))">Seçilenleri sil (${sel.size})</button>`:""}`;
   }
@@ -1193,6 +1245,8 @@ document.addEventListener("click",async ev=>{
     case "undo":el.disabled=true;await undo();break;
     case "cam":$("#cam").click();break;
     case "scan":openScanner();break;
+    case "veh-fill":if(!(S.vehFill&&S.vehFill.running))vehFillRun();break;
+    case "veh-fill-stop":if(S.vehFill)S.vehFill.stop=true;toast("Bu parçadan sonra duracak");break;
     case "model-pick":{readWo();wo.model=el.dataset.m;const i=$("#woModel");if(i)i.value=wo.model;$("#modelSug").innerHTML="";const e=$("#woExp");if(e)e.innerHTML=expHtml();const f=$("#woFit");if(f)f.innerHTML=fitHtml();break;}
     case "wo-fit-take":{const p=S.products.get(id),l=locsOf(p);if(!p||!l.length)break;if(!(await saveWo()))break;startTask("out",l.length===1?{order:wo.id,shelf:l[0][0],pid:id}:{order:wo.id});if(l.length>1)toast("Rafı okut: "+l.map(x=>x[0]).join(", "));break;}
     case "open-url":openExternal(el.dataset.url);break;
