@@ -546,6 +546,41 @@ function findEngines(U){
   return out;
 }
 
+/* ---------- Ruhsat okuma (plaka, marka-model, model yılı, şasi, motor, yakıt) ---------- */
+function engineFromNo(no){ // ruhsattaki motor no çoğu zaman motor koduyla başlar: K9KB608R123456, CAY123456
+  const k=key(no);if(!k)return null;
+  for(const [re,name,make,models] of ENG){const m=k.match(new RegExp("^("+re.source+")"));if(m&&m[1].length>=3)return {code:m[1],name,make,models};}
+  // VW grubu motor no'su kodun ilk 3 harfiyle başlar (CAY 123456 → CAY? = 1.6 TDI)
+  if(/^[A-Z]{3}\d/.test(k))for(const [re,name,make,models] of ENG){if(!/VW/.test(make))continue;for(const x of "ABCDEFGHJKL"){if(new RegExp("^(?:"+re.source+")$").test(k.slice(0,3)+x))return {code:k.slice(0,3),name,make,models};}}
+  return null;
+}
+function ruhsat(text){
+  const raw=String(text||""),U=prep(raw),lines=U.split(/\n/).map(l=>l.trim()).filter(Boolean),out={};
+  const after=(label,re,span=3)=>{for(let i=0;i<lines.length;i++){const L=lines[i];const j=L.search(label);if(j<0)continue;
+    const tail=[L.slice(j).replace(label,""),...lines.slice(i+1,i+span)].join("\n");const m=tail.match(re);if(m)return m;}return null;};
+  const PLATE=/\b(0[1-9]|[1-7]\d|8[01])\s?([A-Z]{1,3})\s?(\d{2,5})\b/;
+  const okPlate=m=>m&&((m[2].length===1&&m[3].length>=4)||(m[2].length===2&&m[3].length>=3&&m[3].length<=4)||(m[2].length===3&&m[3].length>=2&&m[3].length<=3));
+  let pm=after(/PLAKA|\(A\)/,PLATE);if(!okPlate(pm)){pm=null;for(const L of lines){const m=L.match(PLATE);if(okPlate(m)&&!/\d{2}[.\/]\d{2}[.\/]\d{4}/.test(L)){pm=m;break;}}}
+  if(pm)out.plate=`${pm[1]} ${pm[2]} ${pm[3]}`;
+  const ym=after(/MODEL\s?YIL|\(D\.?4\)/,/\b(19[89]\d|20[0-3]\d)\b/);if(ym)out.year=ym[1];
+  const vins=findVins(U);if(vins[0]){out.vin=vins[0].vin;out.vinInfo=vins[0];if(!out.year&&vins[0].year)out.year=String(vins[0].year);}
+  const en=after(/(?:\(P\.?5\)\s*)?MOTOR\s?(?:NO|NUMARASI)\s*[:.]?|\(P\.?5\)/,/([A-Z0-9][A-Z0-9 \-]{4,20})/);
+  if(en){out.engineNo=en[1].split(/\s(?:YAKIT|RENK|TIPI?|SASE|SASI|MODEL|MARKA|TICARI|PLAKA|CINSI)\b/)[0].trim().split(/\s{2,}|\n/)[0];out.engine=engineFromNo(out.engineNo);}
+  if(!out.engine){const e=findEngines(U)[0];if(e)out.engine=e;}
+  const fuel=/ELEKTRIK/.test(U)?"Elektrik":/HIBRIT|HYBRID/.test(U)?"Hibrit":/LPG/.test(U)?"LPG":/DIZEL|MOTORIN|DIESEL/.test(U)?"Dizel":/BENZIN|GASOLINE|PETROL/.test(U)?"Benzin":null;
+  if(fuel)out.fuel=fuel;else if(out.engine)out.fuel=/dizel/i.test(out.engine.name)?"Dizel":/hibrit/i.test(out.engine.name)?"Hibrit":/benzin/i.test(out.engine.name)?"Benzin":undefined;
+  let v=vehicles(raw);
+  if(out.year&&v[0]&&!v[0].gen){const e=VDB.find(q=>q.make===v[0].make&&q.model===v[0].model);const g=e&&e.gens.find(g=>g.from&&+out.year>=g.from&&(!g.to||+out.year<=g.to));if(g){v[0].gen=g.code;}}
+  if(v[0]){out.make=v[0].make;out.model=v[0].model;out.gen=v[0].gen||"";}
+  else if(out.vinInfo&&out.vinInfo.model){const mm=out.vinInfo.model.split(" / ")[0].split(" ");out.make=mm[0]==="VW"?"Volkswagen":mm[0];out.model=mm.slice(1).join(" ").replace(/\s+(I|II|III|IV|V|VI|VII|VIII|[0-9][A-Z0-9]?|B\d|C\d)(\/.*)?$/,"");}
+  else{const mk=after(/MARKAS/,/([A-Z][A-Z\- ]{1,20})/,2),tn=after(/TICARI\s?ADI/,/([A-Z0-9][A-Z0-9\- .]{1,24})/,2);
+    if(mk)out.make=mk[1].trim().split(/\s{2,}/)[0].toLowerCase().replace(/(^|[ -])\p{L}/gu,c=>c.toUpperCase());
+    if(tn)out.model=tn[1].trim().split(/\s+/)[0].toLowerCase().replace(/^\p{L}/u,c=>c.toUpperCase());
+    if(!out.make&&out.vinInfo)out.make=out.vinInfo.make.replace(/\s*\(.*\)$/,"").replace(/^Tofaş$/,"Fiat");}
+  out.carName=[out.make,out.model].filter(Boolean).join(" ");
+  return out;
+}
+
 /* ---------- Ana çözümleme ---------- */
 function decode(text){
   const raw=String(text||""),U=prep(raw),seen=new Set(),res={eans:[],badEans:[],parts:[],oes:[],universal:[],vehicles:[],brands:brandsIn(U)};
@@ -630,6 +665,6 @@ function decode(text){
   };
   return res;
 }
-const API={decode,vinDecode,findEngines,vehicles,fixVehicleWords,eanCheck,eanFix,gs1Country,eanBrand,VDB,TYPES:T,prep};
+const API={decode,vinDecode,findEngines,ruhsat,engineFromNo,vehicles,fixVehicleWords,eanCheck,eanFix,gs1Country,eanBrand,VDB,TYPES:T,prep};
 if(typeof module!=="undefined"&&module.exports)module.exports=API;else root.PDB=API;
 })(typeof window!=="undefined"?window:globalThis);

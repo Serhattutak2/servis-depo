@@ -10,6 +10,7 @@
 <script src="vendor/build.js"></script>
 <script src="firebase-config.js"></script>
 <script src="ai-config.js"></script>
+<script src="partdb.js"></script>
 <script defer src="vendor/jsQR.js"></script>
 <script defer src="vendor/zxing.min.js"></script>
 <script defer src="vendor/qrcode.js"></script>
@@ -219,6 +220,7 @@ input.filled,textarea.filled{border-color:var(--ok)}
 
 <input type="file" id="cam" class="file-hidden" accept="image/*" capture="environment" aria-label="Fotoğraf çek">
 <input type="file" id="gal" class="file-hidden" accept="image/*" aria-label="Galeriden seç">
+<input type="file" id="ruhsatCam" class="file-hidden" accept="image/*" capture="environment" aria-label="Ruhsat fotoğrafı">
 <input type="file" id="ocrCam" class="file-hidden" accept="image/*" capture="environment" aria-label="Kutu fotoğrafı">
 <input type="file" id="restoreIn" class="file-hidden" accept=".json,application/json" aria-label="Yedek dosyası">
 <div id="scanner" class="scanner" hidden>
@@ -576,12 +578,16 @@ function drawWo(){
   const o=wo,st=[...S.staff.values()],keep=!!$("#woPlate");
   openSheet(`${sheetHd(o.id?`<span class="tag">${esc(o.plate||o.no)}</span> iş emri`:"Araç geldi")}
   <label class="f">Plaka <input id="woPlate" class="huge mono" value="${esc(o.plate)}" placeholder="34 ABC 123" style="text-transform:uppercase" data-in="woplate" autocomplete="off"></label>
+  <label class="btn" for="ruhsatCam" role="button" tabindex="0">${IC.cam}Ruhsatı okut · plaka, araç, şasi, motor dolar</label>
   <div id="woHist">${historyHtml()}</div>
   <div class="card stack"><b>Araç</b>
     <div class="stack" style="gap:6px"><label class="f">Marka model <div class="withmic"><input id="woModel" value="${esc(o.model)}" placeholder="Yaz: egea, focus, clio…" data-in="womodel" autocomplete="off" autocapitalize="words">${micBtn("woModel")}</div></label>
     <div id="modelSug" class="suggest"></div></div>
     <div class="grid2"><label class="f">Model yılı <input id="woYear" inputmode="numeric" maxlength="4" value="${esc(o.year)}" placeholder="2018"></label>
     <label class="f">Kilometre <input id="woKm" inputmode="numeric" value="${kmFmt(o.km)}" placeholder="38.110" data-in="km" autocomplete="off"></label></div>
+    <div class="grid2"><label class="f">Şasi no <input id="woVin" class="mono" value="${esc(o.vin||"")}" placeholder="17 hane" maxlength="17" style="text-transform:uppercase" autocomplete="off"></label>
+    <label class="f">Motor <input id="woEngine" value="${esc(o.engine||"")}" placeholder="K9K 1.5 dCi" autocomplete="off"></label></div>
+    ${vinNote(o.vin)}
     <div class="chips" role="group" aria-label="Yakıt" id="woFuel">${fuelHtml()}</div>
   </div>
   <div id="woExp">${expHtml()}</div>
@@ -618,7 +624,7 @@ function allModels(){const s=new Set(MODELS);[...S.orders.values()].forEach(o=>{
 function readWo(){
   if(!$("#woPlate"))return;
   const g=id=>$(id)?.value.trim()??"";
-  Object.assign(wo,{plate:g("#woPlate").toLocaleUpperCase("tr"),model:g("#woModel"),year:g("#woYear"),km:g("#woKm").replace(/\D/g,""),owner:g("#woOwner"),phone:g("#woTel"),complaint:g("#woComp"),notes:g("#woNotes"),status:$("#woStatus")?.value||wo.status,approved:!!$("#woApproved")?.checked});
+  Object.assign(wo,{plate:g("#woPlate").toLocaleUpperCase("tr"),model:g("#woModel"),year:g("#woYear"),vin:g("#woVin").toUpperCase(),engine:g("#woEngine"),km:g("#woKm").replace(/\D/g,""),owner:g("#woOwner"),phone:g("#woTel"),complaint:g("#woComp"),notes:g("#woNotes"),status:$("#woStatus")?.value||wo.status,approved:!!$("#woApproved")?.checked});
   wo.tasks.forEach((t,i)=>{const el=$("#tp"+i);if(el)t.price=parseMoney(el.value);});
   wo.parts.forEach((p,i)=>{const el=$("#pp"+i);if(el)p.price=parseMoney(el.value);});
 }
@@ -632,7 +638,7 @@ async function saveWo(finish){
   try{
     await ref.set(body);wo.id=ref.id;
     const k=plateKey(wo.plate),v=S.vehicles.get(k)||{};
-    const veh={...v,plate:wo.plate,model:wo.model||v.model||"",year:wo.year||v.year||"",fuel:wo.fuel||v.fuel||"",owner:wo.owner||v.owner||"",phone:wo.phone||v.phone||"",lastKm:Math.max(+wo.km||0,+v.lastKm||0),lastVisit:Date.now()};
+    const veh={...v,plate:wo.plate,model:wo.model||v.model||"",year:wo.year||v.year||"",fuel:wo.fuel||v.fuel||"",vin:wo.vin||v.vin||"",engine:wo.engine||v.engine||"",owner:wo.owner||v.owner||"",phone:wo.phone||v.phone||"",lastKm:Math.max(+wo.km||0,+v.lastKm||0),lastVisit:Date.now()};
     if(finish){veh.nextKm=+wo.km?+wo.km+oilInterval(wo.fuel):0;veh.nextDate=Date.now()+365*864e5;}
     await db.doc("vehicles/"+k).set(veh);
     const labor={...(S.settings.labor||{})};let ch=false;
@@ -1270,7 +1276,7 @@ document.addEventListener("input",ev=>{if(ev.isTrusted&&ev.target.closest&&ev.ta
   else if(k==="qty"){S.task.qty=Math.max(1,parseInt(ev.target.value)||1);}
   else if(k==="month"){S.month=ev.target.value||S.month;render();}
   else if(k==="woplate"){wo.plate=ev.target.value.toLocaleUpperCase("tr");const pk=plateKey(wo.plate),v=S.vehicles.get(pk);
-    if(v&&wo._filled!==pk){wo._filled=pk;readWo();["model","year","fuel","owner","phone"].forEach(f=>{if(!wo[f]&&v[f])wo[f]=v[f];});drawWo();const pe=$("#woPlate");pe.focus();pe.setSelectionRange(pe.value.length,pe.value.length);toast("Kayıtlı araç bilgileri getirildi");return;}
+    if(v&&wo._filled!==pk){wo._filled=pk;readWo();["model","year","fuel","owner","phone","vin","engine"].forEach(f=>{if(!wo[f]&&v[f])wo[f]=v[f];});drawWo();const pe=$("#woPlate");pe.focus();pe.setSelectionRange(pe.value.length,pe.value.length);toast("Kayıtlı araç bilgileri getirildi");return;}
     const h=$("#woHist");if(h)h.innerHTML=historyHtml();const sg=$("#woSug");if(sg)sg.innerHTML=sugHtml();}
   else if(k==="km"){const d=ev.target.value.replace(/\D/g,"").slice(0,7);wo.km=d;ev.target.value=kmFmt(d);const sg=$("#woSug");if(sg)sg.innerHTML=sugHtml();}
   else if(k==="womodel"){wo.model=ev.target.value;$("#modelSug").innerHTML=modelSugHtml(wo.model);clearTimeout(S.mt);S.mt=setTimeout(()=>{const e=$("#woExp");if(e)e.innerHTML=expHtml();},300);}
@@ -1607,8 +1613,35 @@ async function startVoice(target,btn){
   }finally{micBusy=false;btn&&btn.classList.remove("on");}
 }
 
+/* ---------- Ruhsat okuma (iş emri) ---------- */
+function vinNote(v){if(!v||!window.PDB)return "";const d=PDB.vinDecode(v);return d?`<div class="muted" style="font-size:13px">Şasiden: ${esc([d.make,d.model,d.year&&("model yılı "+d.year)].filter(Boolean).join(" · "))}</div>`:"";}
+async function readImageText(file){
+  if(TR&&FS){const r=await FS.writeFile({path:"ocr.jpg",data:await blobToB64(file),directory:"CACHE"});const res=await TR.processImage({path:r.uri});return res.text||"";}
+  if(window.__ocrStub)return await window.__ocrStub(file);
+  throw new Error("Yazı okuma bu cihazda yok");
+}
+async function ruhsatFromFile(file){
+  toast("Ruhsat okunuyor…");
+  try{
+    const text=await readImageText(file),r=window.PDB?PDB.ruhsat(text):{};
+    readWo();
+    const got=[];
+    if(r.plate){wo.plate=r.plate;got.push("plaka");}
+    if(r.carName){wo.model=r.carName;got.push("araç");}
+    if(r.year){wo.year=r.year;got.push("model yılı");}
+    if(r.vin){wo.vin=r.vin;got.push("şasi no");}
+    if(r.engine){wo.engine=`${r.engine.code} · ${r.engine.name}`;got.push("motor");}else if(r.engineNo){wo.engine=r.engineNo;got.push("motor no");}
+    if(r.fuel&&FUELS.includes(r.fuel)){wo.fuel=r.fuel;got.push("yakıt");}
+    const v=S.vehicles.get(plateKey(wo.plate));
+    if(v){["owner","phone"].forEach(f=>{if(!wo[f]&&v[f])wo[f]=v[f];});wo._filled=plateKey(wo.plate);}
+    drawWo();
+    toast(got.length?"Ruhsattan okundu: "+got.join(", ")+". Kontrol et.":"Ruhsatta bilgi bulunamadı. Daha yakından, ışıkta tekrar çek.");
+  }catch(e){console.warn(e);toast("Ruhsat okunamadı: "+(e.message||e));}
+}
+
 /* ---------- Kutudan yazı okuma (telefonun kendi yazı tanıması, internetsiz) ---------- */
 async function ocrFromFile(file){
+  S.decoded=null;
   S.aiPending=navigator.onLine?aiLookupForForm(file):Promise.resolve(false);
   const out=$("#ocrOut");if(out)out.innerHTML=`<div class="notice info">Yazılar okunuyor…</div>`;
   try{
@@ -1657,14 +1690,27 @@ function handleOcrText(text,rawLines){
   const brand=findBrand(up,PART_BRANDS)||(eanBrand(bar0)||"").toLocaleUpperCase("tr")||findBrand(up,BRANDS)||null;
   if(brand)autoFill("#pBrand",niceBrand(brand));
   const bar=(up.match(/\b\d{13}\b|\b\d{12}\b|\b\d{8}\b/)||[])[0];
-  if(bar)addCode(bar);
+  if(bar&&!(window.PDB&&!PDB.eanCheck(bar.length===12?"0"+bar:bar)&&bar.length!==8))addCode(bar);
   const part=findPartNo(text,lines)||words.find(t=>/\d/.test(t)&&/[A-Za-z]/.test(t)&&t.length>=5&&t.length<=20&&!/^(EAN|REF|ART|NO)\b/i.test(t))
           ||lines.map(l=>(l.match(/\b\d[\d .\-]{5,16}\d\b/)||[])[0]).find(x=>x&&x.replace(/\D/g,"")!==bar);
   if(part)autoFill("#pPart",part.trim());
-  const type=detectType(text);
+  let type=detectType(text);
   if(type)autoFill("#pName",type.name);
   if(type&&$("#pCat"))$("#pCat").value=type.cat;
-  drawOcr(brand,part,type);
+  // Parça numarası motoru: barkod, marka numarası, OE, araçlar (internetsiz)
+  let D=null;try{D=window.PDB?PDB.decode(text):null;}catch(e){console.warn(e);}
+  S.decoded=D;
+  let b2=brand,p2=part;
+  if(D){const s=D.summary;
+    D.eans.forEach(e=>addCode(e.code));
+    if(s.brand){autoFill("#pBrand",s.brand);b2=s.brand;}
+    if(s.partNo){autoFill("#pPart",s.partNo);p2=s.partNo;}
+    if(s.name){autoFill("#pName",s.name);type={name:s.name,cat:s.cat};if(s.cat&&$("#pCat"))$("#pCat").value=s.cat;}
+    if(s.vehicles.length)autoFill("#pVeh",s.vehicles.join(", "));
+    const note=[s.oe.length&&"OE: "+s.oe.join(", "),s.engines.length&&"Motor: "+s.engines.join(", ")].filter(Boolean).join("\n");
+    if(note)autoFill("#pNotes",note);
+  }
+  drawOcr(b2,p2,type);
   translateOcrChips();
   (S.aiPending||Promise.resolve(false)).then(ok=>{if(!ok&&(part||bar||$("#pCodes")?.value.trim()))webLookupForForm(true);});
 }
@@ -1673,12 +1719,24 @@ async function translateOcrChips(){
   const idx=ocrItems.map((w,i)=>[w,i]).filter(([w])=>!isCodeLike(w)&&/[A-Za-zÄÖÜäöüß]{3}/.test(w)&&guessLang(w)!=="tr"&&!BRANDS.includes(w.toLocaleUpperCase("tr")));
   for(const [w,i] of idx){const t=await toTurkish(w);if(t&&t!==w){ocrItems[i]=t;const b=document.querySelector(`[data-act="ocr-word"][data-i="${i}"]`);if(b){b.textContent=t;b.title=w;}}}
 }
+function decodedHtml(D){
+  if(!D)return "";const rows=[];
+  D.eans.forEach(e=>rows.push(`Barkod <b class="mono">${esc(e.code)}</b> ${e.fixed?"(bir hane düzeltildi, kutuyla karşılaştır)":"✓"}${e.brand?" · "+esc(e.brand):""}${e.country?" · "+esc(e.country):""}`));
+  D.badEans.forEach(b=>rows.push(`<span style="color:var(--warn,#b45309)">Barkod <b class="mono">${esc(b)}</b> doğrulanamadı, bir rakam yanlış okunmuş olabilir</span>`));
+  D.parts.forEach(p=>rows.push(`<b>${esc(p.brand)}</b> <span class="mono">${esc(p.code)}</span>${p.type?" · "+esc(p.type.name):""}${p.carBrand?" · araç: "+esc(p.carBrand):""}`));
+  D.oes.forEach(o=>rows.push(`OE <span class="mono">${esc(o.code)}</span> · ${esc(o.carBrand==="Belirsiz"?"araç markası belirsiz":o.carBrand)}${o.type?" · "+esc(o.type.name):""}${o.model?" · "+esc(o.model):""}`));
+  D.universal.forEach(u=>rows.push(`<span class="mono">${esc(u.code)}</span> · ${esc(u.info)}`));
+  D.engines.forEach(e=>rows.push(`Motor <b class="mono">${esc(e.code)}</b> · ${esc(e.name)} · ${esc(e.make)}`));
+  if(!rows.length)return "";
+  return `<details class="more" open><summary>Numaraların anlamı (${rows.length})</summary><div class="stack" style="gap:4px;font-size:14px">${rows.map(r=>`<div>${r}</div>`).join("")}</div></details>`;
+}
 function drawOcr(brand,part,type){
   const out=$("#ocrOut");if(!out)return;
   if(!ocrItems.length){out.innerHTML=`<div class="notice warn">Yazı bulunamadı. Yazılı yüzü çerçeveye al, yaklaş ve tekrar dene.</div>`;return;}
   const T=[["pName","Ad"],["pBrand","Marka"],["pPart","Parça no"],["pNotes","Not"]];
   out.innerHTML=`<div class="card stack" style="gap:8px">
-    ${brand||part||type?`<div class="notice ok" style="font-size:14px">Kutudan okunan: ${type?`<b>${esc(type.name)}</b> `:""}${brand?`· Marka <b>${esc(niceBrand(brand))}</b> `:""}${part?`· Parça no <b>${esc(part)}</b>`:""}. Kontrol et.</div>`:""}
+    ${brand||part||type?`<div class="notice ok" style="font-size:14px">Kutudan okunan: ${type?`<b>${esc(type.name)}</b> `:""}${brand?`· Marka <b>${esc(brand.length<=4?brand:niceBrand(brand))}</b> `:""}${part?`· Parça no <b>${esc(part)}</b>`:""}. Kontrol et.</div>`:""}
+    ${decodedHtml(S.decoded)}
     <div style="font-size:14px">Eksik kalanı doldurmak için önce alanı seç, sonra kelimelere dokun:</div>
     <div class="chips">${T.map(([id,l])=>`<button class="chipbtn" type="button" data-act="ocr-target" data-t="${id}" aria-pressed="${ocrTarget===id}">${l}</button>`).join("")}</div>
     <div class="chips ocrwords">${ocrItems.map((w,i)=>`<button class="chipbtn" type="button" data-act="ocr-word" data-i="${i}">${esc(w)}</button>`).join("")}</div>
@@ -1960,6 +2018,7 @@ async function imgToB64(file){
 const AI_PROMPT=(serial,code,hint)=>`Sen Türkiye'de çalışan deneyimli bir oto yedek parça uzmanısın. Bir servis deposuna gelen parçayı tanıyorsun.
 ${serial||code?`Bilinen kodlar: ${[serial&&`parça/seri no "${serial}"`,code&&`barkod "${code}"`].filter(Boolean).join(", ")}.`:""}
 ${hint?`Telefonun okuduğu yazılar (hatalı olabilir): ${hint.slice(0,600)}`:""}
+${decodedHint()}
 Adımlar:
 1. Fotoğraf varsa kutudaki üretici parça/seri numarasını harfi harfine oku (0/O, 1/I, 5/S, 8/B karıştırma), barkodu ve markayı oku.
 2. Google'da SADECE seri numarasıyla ara (marka yazmadan, tırnak içinde). Ayrıca "<seri no> uyumlu araçlar" ve "<seri no> compatible vehicles" diye ara. Barkod varsa barkodu da ara.
@@ -1968,6 +2027,15 @@ Adımlar:
 5. Sadece kaynaklarda gördüğün bilgiyi yaz, uydurma. Bulamadığını "emin_degil" alanına yaz.
 Cevabın SADECE şu JSON olsun, başka hiçbir şey yazma (metinler Türkçe):
 {"parca_adi":"","marka":"","parca_no":"","barkod":"","tanim":"2 cümle: ne olduğu, nereye takıldığı","uyumlu_araclar":[{"marka":"","model":"","kasa":"","yil":"","motor":""}],"oe_numaralari":[],"guven":0,"emin_degil":""}`;
+function decodedHint(){
+  const D=S.decoded;if(!D)return "";const s=D.summary,x=[];
+  if(s.partNo)x.push(`parça no ${s.partNo}${s.brand?" ("+s.brand+")":""}`);
+  if(s.name)x.push(`tür: ${s.name}`);
+  if(s.ean)x.push(`geçerli barkod ${s.ean}`);
+  if(s.oe.length)x.push(`OE: ${s.oe.join(", ")}`);
+  if(s.carBrands.length)x.push(`araç markası: ${s.carBrands.join(", ")}`);
+  return x.length?`Numara çözücünün bulduğu (format kurallarından, büyük olasılıkla doğru): ${x.join("; ")}. Bunları Google'da da ara.`:"";
+}
 function parseAiJson(t){
   t=String(t||"").replace(/```json|```/g,"").trim();const a=t.indexOf("{"),b=t.lastIndexOf("}");
   if(a<0||b<a)throw new Error("Cevap okunamadı");return JSON.parse(t.slice(a,b+1));
@@ -2227,6 +2295,7 @@ function logErr(m){m=String(m||"").slice(0,200);if(!m||S.errors.includes(m))retu
 window.addEventListener("error",e=>logErr(e.message||e.error));
 window.addEventListener("unhandledrejection",e=>logErr(e.reason&&(e.reason.message||e.reason)));
 $("#restoreIn").addEventListener("change",ev=>{const f=ev.target.files?.[0];ev.target.value="";if(f)importBackup(f);});
+$("#ruhsatCam").addEventListener("change",ev=>{const f=ev.target.files?.[0];ev.target.value="";if(f)ruhsatFromFile(f);});
 $("#ocrCam").addEventListener("change",ev=>{const f=ev.target.files?.[0];ev.target.value="";if(f)ocrFromFile(f);});
 dl=shareFile;ai=null;
 render();
