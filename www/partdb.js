@@ -95,11 +95,22 @@ const AFTER=[
   ["NGK",/\b(?:BK|BP|BCP|ZF|LF|DCP|PF|IF|BKU|ILK|PLF|DIL|SILK)R?\d{1,2}[A-Z]{0,3}(?:-\d{1,2})?\b/,"plug"],["NGK",/\bOZA\d{3}-[A-Z0-9]{2,4}\b/,"lambda"],
   ["Monroe",/\b[GEVR]\d{4}\b/,"shock"],["Monroe",/\bMK\d{3}\b/,"mount"],
   ["KYB",/\b33[3-9]\d{3}\b/,"shock"],["KYB",/\b34[0-9]\d{3}\b/,"shock"],["KYB",/\bSM\d{4}\b/,"mount"],["KYB",/\bR[AHC]\d{4}\b/,"spring"],
+  ["Hengst",/\bE\d{2,4}H(?:\s?D\d{2,3})?\b/,"oil"],["Hengst",/\bE\d{3,4}LI\b/,"cabin"],["Hengst",/\bE\d{3,4}LC\b/,"cabinC"],["Hengst",/\bE\d{3,4}L(?:\d{2})?\b/,"air"],["Hengst",/\bH\d{2,3}WK\d{0,2}\b/,"fuel"],["Hengst",/\bH\d{2,3}W\d{0,2}\b/,"oil"],
+  ["Purflux",/\bL\d{3,4}\b/,"oil"],["Purflux",/\bAHC?\d{3}\b/,"cabin"],["Purflux",/\bA\d{4}\b/,"air"],["Purflux",/\bFCS\d{3}\b/,"fuel"],["Purflux",/\bC\d{3}\b/,"fuel"],
+  ["Delphi",/\bLP\s?\d{3,4}\b/,"pad"],["Delphi",/\bBG\s?\d{3,4}C?\b/,"disc"],["Delphi",/\bTC\s?\d{3,4}\b/,"arm"],["Delphi",/\bTA\s?\d{3,4}\b/,"tierod"],
+  ["Hella",/\b8DB\s?355\s?\d{3}[- ]?\d{3}\b/,"pad"],["Hella",/\b8DD\s?355\s?\d{3}[- ]?\d{3}\b/,"disc"],["Hella",/\b6NW\s?\d{3}\s?\d{3}[- ]?\d{3}\b/,"lambda"],
+  ["Moog",/\b(VO|RE|FD|FI|OP|PE|CI|HY|KI|TO|NI|ME|BM|DE|MI|HO|MD|AL|LA|SK)-(TC|LS|BJ|ES|DS|AX|RK|SB)-\d{3,5}(?:-[A-Z]{1,2})?\b/,c=>{const m=c.match(/^(\w\w)-(\w\w)/);return {type:{TC:"arm",LS:"stablink",BJ:"balljoint",ES:"tierod",DS:"tierod",AX:"axial"}[m[2]]||null,carBrand:MOOG_MAKE[m[1]]};}],
+  ["Blue Print",/\bAD[GTNHCMK]\d{5,6}\b/,c=>({type:{"021":"oil","022":"air","023":"fuel","025":"cabin","042":"pad","043":"disc"}[c.slice(3,6)]||null,carBrand:{G:"Hyundai / Kia",T:"Toyota",N:"Nissan",H:"Honda",C:"Mitsubishi",M:"Mazda",K:"Suzuki"}[c[2]]})],
+  ["Japanparts",/\b(FAA|FO|FA|FC|PA|PP|DI|DP)-[A-Z0-9]{3,7}\b/,c=>({type:{FAA:"cabin",FO:"oil",FA:"air",FC:"fuel",PA:"padF",PP:"padR",DI:"discF",DP:"discR"}[c.split("-")[0]]})],
+  ["Ashika",/\b(10|20|21|30|50|51|60|61)-[0-9A-Z]{2}-[0-9A-Z]{3,4}\b/,c=>({type:{"10":"oil","20":"air","21":"cabin","30":"fuel","50":"padF","51":"padR","60":"discF","61":"discR"}[c.slice(0,2)]})],
+  ["Denso",/\b(?:IK|IKH|IXUH?|VK|XU|KJ|K)\d{2}[A-Z]{0,3}\b/,"plug"],["Denso",/\bDOX-\d{4}\b/,"lambda"],
   ["Lemförder",/\b\d{5}\s?0[1-3]\b/,null],["Febi Bilstein",/\b\d{5,6}\b/,null],["Meyle",/\b\d{3}\s?\d{3}\s?\d{4}(?:\/HD)?\b/,null],
 ];
-const BRAND_WORDS={"BOSCH":"Bosch","MANN":"Mann-Filter","MANN-FILTER":"Mann-Filter","MAHLE":"Mahle","KNECHT":"Mahle","FILTRON":"Filtron","TRW":"TRW","SKF":"SKF","BREMBO":"Brembo","ATE":"ATE","FERODO":"Ferodo","TEXTAR":"Textar","INA":"INA","LUK":"LuK","SACHS":"Sachs","VALEO":"Valeo","GATES":"Gates","CONTITECH":"Contitech","CONTINENTAL":"Contitech","DAYCO":"Dayco","NGK":"NGK","MONROE":"Monroe","KYB":"KYB","KAYABA":"KYB","LEMFORDER":"Lemförder","LEMFÖRDER":"Lemförder","FEBI":"Febi Bilstein","MEYLE":"Meyle","SWAG":"Swag","HENGST":"Hengst","PURFLUX":"Purflux","DELPHI":"Delphi","DENSO":"Denso","CHAMPION":"Champion","BERU":"Beru","HELLA":"Hella","OSRAM":"Osram","PHILIPS":"Philips","VARTA":"Varta","MUTLU":"Mutlu","INCI":"İnci","CASTROL":"Castrol","SHELL":"Shell","MOTUL":"Motul","MOBIL":"Mobil","OPET":"Opet","PETROL OFISI":"Petrol Ofisi","LIQUI MOLY":"Liqui Moly","TOTAL":"Total","ELF":"Elf","CORTECO":"Corteco","ELRING":"Elring","VICTOR REINZ":"Victor Reinz","MOOG":"Moog","SASIC":"Sasic","MAPCO":"Mapco","BLUE PRINT":"Blue Print","MAGNETI MARELLI":"Magneti Marelli","PIERBURG":"Pierburg","NISSENS":"Nissens","BEHR":"Behr","OPTIMAL":"Optimal","FRENOTEKS":"Frenoteks","EKU":"Eku","MOTORCRAFT":"Motorcraft (Ford)","MOPAR":"Mopar","MOBIS":"Mobis (Hyundai/Kia)","VAICO":"Vaico","VEMO":"Vemo","TOPRAN":"Topran","JAPANPARTS":"Japanparts","ASHIKA":"Ashika","DOLZ":"Dolz","METELLI":"Metelli","AJUSA":"Ajusa","FAG":"FAG","SNR":"SNR","KOYO":"Koyo","NTN":"NTN","TIMKEN":"Timken","AISIN":"Aisin","EXEDY":"Exedy"};
+const MOOG_MAKE={VO:"VW / Audi / Skoda / Seat",SK:"Skoda",RE:"Renault / Dacia",FD:"Ford",FI:"Fiat",AL:"Alfa Romeo",LA:"Lancia",OP:"Opel",PE:"Peugeot",CI:"Citroën",HY:"Hyundai",KI:"Kia",TO:"Toyota",NI:"Nissan",ME:"Mercedes-Benz",BM:"BMW",DE:"Chevrolet / Daewoo",MI:"Mitsubishi",HO:"Honda",MD:"Mazda"};
+const BRAND_WORDS={"BOSCH":"Bosch","MANN":"Mann-Filter","MANN-FILTER":"Mann-Filter","MAHLE":"Mahle","KNECHT":"Mahle","FILTRON":"Filtron","TRW":"TRW","SKF":"SKF","BREMBO":"Brembo","ATE":"ATE","FERODO":"Ferodo","TEXTAR":"Textar","INA":"INA","LUK":"LuK","SACHS":"Sachs","VALEO":"Valeo","GATES":"Gates","CONTITECH":"Contitech","CONTINENTAL":"Contitech","DAYCO":"Dayco","NGK":"NGK","MONROE":"Monroe","KYB":"KYB","KAYABA":"KYB","LEMFORDER":"Lemförder","LEMFÖRDER":"Lemförder","FEBI":"Febi Bilstein","MEYLE":"Meyle","SWAG":"Swag","HENGST":"Hengst","PURFLUX":"Purflux","DELPHI":"Delphi","DENSO":"Denso","CHAMPION":"Champion","BERU":"Beru","HELLA":"Hella","OSRAM":"Osram","PHILIPS":"Philips","VARTA":"Varta","MUTLU":"Mutlu","INCI":"İnci","CASTROL":"Castrol","SHELL":"Shell","MOTUL":"Motul","MOBIL":"Mobil","OPET":"Opet","PETROL OFISI":"Petrol Ofisi","LIQUI MOLY":"Liqui Moly","TOTAL":"Total","ELF":"Elf","CORTECO":"Corteco","ELRING":"Elring","VICTOR REINZ":"Victor Reinz","MOOG":"Moog","SASIC":"Sasic","MAPCO":"Mapco","BLUE PRINT":"Blue Print","MAGNETI MARELLI":"Magneti Marelli","PIERBURG":"Pierburg","NISSENS":"Nissens","BEHR":"Behr","OPTIMAL":"Optimal","FRENOTEKS":"Frenoteks","EKU":"Eku","MOTORCRAFT":"Motorcraft (Ford)","MOPAR":"Mopar","MOBIS":"Mobis (Hyundai/Kia)","VAICO":"Vaico","VEMO":"Vemo","TOPRAN":"Topran","JAPANPARTS":"Japanparts","ASHIKA":"Ashika","HENGST":"Hengst","DELPHI":"Delphi","PURFLUX":"Purflux","DENSO":"Denso","DOLZ":"Dolz","METELLI":"Metelli","AJUSA":"Ajusa","FAG":"FAG","SNR":"SNR","KOYO":"Koyo","NTN":"NTN","TIMKEN":"Timken","AISIN":"Aisin","EXEDY":"Exedy"};
 function brandsIn(U){const out=[];for(const [w,b] of Object.entries(BRAND_WORDS)){if(new RegExp("(^|[^A-Z])"+w.replace(/ /g,"\\s?")+"([^A-Z]|$)").test(U)&&!out.includes(b))out.push(b);}return out;}
 
+const AMBIG=["Monroe","KYB","Valeo","Textar","LuK","Brembo","Purflux","Ashika","Hengst"];
 /* ---------- Orijinal (OE) numaralar ---------- */
 const VAG_MODEL={"1K0":"VW Golf V/VI, Jetta","1K1":"VW Golf V","5K0":"VW Golf VI","5G0":"VW Golf VII","5Q0":"VW Golf VII / Passat B8 / Octavia III / Leon III / Audi A3 8V (MQB)","6R0":"VW Polo 6R / Skoda Fabia II / Seat Ibiza 6J","6Q0":"VW Polo 9N / Skoda Fabia / Seat Ibiza 6L","2Q0":"VW Polo AW / T-Roc","1J0":"VW Golf IV / Bora","3C0":"VW Passat B6/B7","3G0":"VW Passat B8","1T0":"VW Touran","7H0":"VW Transporter T5","7E0":"VW Transporter T5/T6","2K0":"VW Caddy","2K5":"VW Caddy","5N0":"VW Tiguan","1Z0":"Skoda Octavia II","5E0":"Skoda Octavia III","8V0":"Audi A3 8V","8P0":"Audi A3 8P","8K0":"Audi A4 B8","8E0":"Audi A4 B6/B7","4F0":"Audi A6 C6","4G0":"Audi A6 C7","2H0":"VW Amarok","03L":"2.0 TDI / 1.6 TDI motor (CR)","04L":"1.6/2.0 TDI motor (EA288)","04E":"1.0/1.2/1.4 TSI motor (EA211)","03C":"1.4 TSI / 1.6 FSI motor","038":"1.9 TDI motor","045":"1.4 TDI motor","06A":"1.6/1.8/2.0 benzinli motor","06J":"2.0 TSI motor (EA888)","06H":"1.8/2.0 TSI motor","036":"1.4/1.6 benzinli motor","030":"1.0/1.4 benzinli motor","074":"2.5 TDI motor","059":"2.7/3.0 TDI motor","101":"VW grubu genel","N10":"VW grubu genel (cıvata/somun)","WHT":"VW grubu genel"};
 const VAG_SG={"115":"oil","129":"air","819":"cabin","127":"fuel","698":"pad","615":"disc","609":"shoe","611":"caliper","905":"plug","407":"arm","498":"bearing","411":"stablink","423":"tierod","413":"shock","513":"shock","412":"mount","109":"timingKit","198":"timingKitWP","121":"wpump","260":"vbelt","903":"vbelt","145":"vbelt","407":"arm","501":"arm","505":"arm","598":"bearing"};
@@ -459,6 +470,82 @@ const KW=[["timingKitWP",/(TIMING BELT|ZAHNRIEMEN)\w*( SET)? (KIT|SATZ)\w* (WITH
   ["thermo",/TERMOSTAT|THERMOSTAT/],["wiper",/SILECEK|WIPER|WISCHER/],["battery",/\bAKU\b|BATTERY|BATTERIE/],["mount",/AMORTISOR TAKOZ|STRUT MOUNT|TOP MOUNT|FEDERBEINLAGER/],["coil",/BOBIN|IGNITION COIL|ZUNDSPULE/],["lambda",/LAMBDA|OKSIJEN SENSOR|OXYGEN SENSOR/]];
 function kwType(U){const t=U.replace(/[^A-Z0-9 +-]/g," ");for(const [k,re] of KW)if(re.test(t))return ty(k);return null;}
 
+/* ---------- Şasi numarası (VIN, 17 hane) ---------- */
+const WMI={WVW:"Volkswagen",WV1:"Volkswagen Ticari",WV2:"Volkswagen Ticari",WAU:"Audi",WUA:"Audi",TMB:"Skoda",VSS:"Seat",WDD:"Mercedes-Benz",WDB:"Mercedes-Benz",WDC:"Mercedes-Benz",W1K:"Mercedes-Benz",W1N:"Mercedes-Benz",WDF:"Mercedes-Benz Ticari",W1V:"Mercedes-Benz Ticari",NMB:"Mercedes-Benz Türk",WBA:"BMW",WBS:"BMW M",WBY:"BMW i",WMW:"Mini",VF1:"Renault",UU1:"Dacia",VF3:"Peugeot",VR3:"Peugeot",VF7:"Citroën",VR7:"Citroën",W0L:"Opel",W0V:"Opel",VXK:"Opel",ZFA:"Fiat",ZFC:"Fiat Ticari",NM4:"Tofaş (Fiat Türkiye)",ZAR:"Alfa Romeo",ZLA:"Lancia",ZAC:"Jeep (İtalya)",WF0:"Ford (Almanya)",NM0:"Ford Otosan (Türkiye)",VS6:"Ford (İspanya)",SFA:"Ford (İngiltere)",KMH:"Hyundai",NLH:"Hyundai Assan (Türkiye)",TMA:"Hyundai (Çekya)",KNA:"Kia",KNE:"Kia",KND:"Kia",U5Y:"Kia (Slovakya)",JTD:"Toyota",JTE:"Toyota",JTN:"Toyota",JTM:"Toyota",SB1:"Toyota (İngiltere)",NMT:"Toyota Türkiye",VNK:"Toyota (Fransa)",JHM:"Honda",SHH:"Honda (İngiltere)",NLA:"Honda Türkiye",JN1:"Nissan",SJN:"Nissan (İngiltere)",VSK:"Nissan (İspanya)",JMZ:"Mazda",JMB:"Mitsubishi",JS2:"Suzuki",TSM:"Suzuki (Macaristan)",YV1:"Volvo",KL1:"Chevrolet (Kore)",XTA:"Lada",LSJ:"MG (SAIC)",LRW:"Tesla (Çin)",XP7:"Tesla (Almanya)",SAL:"Land Rover",SAJ:"Jaguar",YS3:"Saab",VF8:"Matra",VNE:"Renault Trucks",YV2:"Volvo Kamyon",WMA:"MAN",NMA:"MAN Türkiye",NNA:"Anadolu Isuzu",NLE:"Mercedes-Benz Türk (Otobüs)"};
+// VW grubu: 7.–8. hane model kodu
+const VIN_VAG={"1K":"VW Golf V/VI · Jetta V","5K":"VW Golf VI","AU":"VW Golf VII","CD":"VW Golf VIII","3C":"VW Passat B6/B7","3G":"VW Passat B8","9N":"VW Polo 9N","6R":"VW Polo 6R/6C","AW":"VW Polo AW","1T":"VW Touran","5N":"VW Tiguan I","AD":"VW Tiguan II","A1":"VW T-Roc","2K":"VW Caddy III/IV","2H":"VW Amarok","7H":"VW Transporter T5","1Z":"Skoda Octavia II","5E":"Skoda Octavia III","NX":"Skoda Octavia IV","5J":"Skoda Fabia II / Roomster","NJ":"Skoda Fabia III","3T":"Skoda Superb II","3V":"Skoda Superb III","5L":"Skoda Yeti","NS":"Skoda Kodiaq","NU":"Skoda Karoq","6J":"Seat Ibiza IV","KJ":"Seat Ibiza V / Arona","1P":"Seat Leon II","5F":"Seat Leon III","8P":"Audi A3 8P","8V":"Audi A3 8V","8K":"Audi A4 B8","8W":"Audi A4 B9","4G":"Audi A6 C7","8U":"Audi Q3","8R":"Audi Q5","8X":"Audi A1"};
+// Fiat/Tofaş: 4.–6. hane proje kodu
+const VIN_FIAT={"356":"Fiat Egea / Tipo","263":"Fiat Doblo II","223":"Fiat Doblo I","225":"Fiat Fiorino / Qubo","323":"Fiat Linea","199":"Fiat Grande Punto / Punto Evo","312":"Fiat 500","250":"Fiat Ducato","169":"Fiat Panda II","319":"Fiat Panda III","334":"Fiat 500X / Jeep Renegade"};
+const YEAR_OK=/^(WVW|WV1|WV2|WAU|WUA|TMB|VSS|WBA|WBS|WMW|W0L|W0V|WF0|NM0|VS6|SFA|KMH|NLH|TMA|KNA|KNE|KND|U5Y|JT.|SB1|NMT|VNK|JHM|SHH|NLA|JN1|SJN|VSK|JMZ|JMB|JS2|TSM|YV1|KL1|LRW|XP7)/;
+function vinYear(c){const L="ABCDEFGHJKLMNPRSTVWXY123456789";const i=L.indexOf(c);if(i<0)return null;let y=1980+i;while(y+30<=new Date().getFullYear()+1)y+=30;return y;}
+function vinCheck(v){const tr={A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9},w=[8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2];let s=0;for(let i=0;i<17;i++){const c=v[i];s+=(/\d/.test(c)?+c:tr[c])*w[i];}const r=s%11;return (r===10?"X":String(r))===v[8];}
+function vinDecode(v){
+  v=key(v);if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(v)||!/\d/.test(v)||!/[A-Z]/.test(v))return null;
+  const wmi=v.slice(0,3),make=WMI[wmi]||null;if(!make)return null;
+  const out={vin:v,wmi,make,model:null,year:null,serial:v.slice(11),checkOk:vinCheck(v)};
+  if(/^(WVW|WV1|WV2|WAU|WUA|TMB|VSS)$/.test(wmi))out.model=VIN_VAG[v.slice(6,8)]||null;
+  if(/^(ZFA|ZFC|NM4)$/.test(wmi))out.model=VIN_FIAT[v.slice(3,6)]||null;
+  if(YEAR_OK.test(wmi))out.year=vinYear(v[9]);
+  return out;
+}
+function findVins(U){const out=[];for(const m of U.matchAll(/(?<![A-Z0-9])([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])/g)){const d=vinDecode(m[1]);if(d&&!out.some(o=>o.vin===d.vin))out.push(d);}
+  // "VIN: WVW ZZZ 1K Z8W 123456" gibi boşluklu yazımlar
+  for(const m of U.matchAll(/\b(?:VIN|SASI(?: NO)?|SASE|CHASSIS|FIN)\s*[:.#]?\s*([A-Z0-9][A-Z0-9 \-]{15,24})/g)){const d=vinDecode(m[1].replace(/[ \-]/g,"").slice(0,17));if(d&&!out.some(o=>o.vin===d.vin))out.push(d);}
+  return out;}
+
+/* ---------- Motor kodları ---------- */
+// [desen, motor, marka, araçlar]
+const ENG=[
+ [/K9K/,"1.5 dCi dizel","Renault / Dacia / Nissan","Clio, Symbol, Megane, Fluence, Kangoo, Logan, Sandero, Duster, Qashqai, Juke"],
+ [/K4M/,"1.6 16V benzinli","Renault / Dacia","Clio, Symbol, Megane, Fluence, Scenic, Logan, Duster"],
+ [/K7J/,"1.4 8V benzinli","Renault / Dacia","Clio Symbol, Logan, Sandero"],[/K7M/,"1.6 8V benzinli","Renault / Dacia","Clio, Symbol, Kangoo, Logan, Sandero"],
+ [/D4F/,"1.2 16V benzinli","Renault","Clio, Symbol, Twingo, Kangoo"],[/H4M/,"1.6 16V benzinli","Renault / Nissan","Megane IV, Fluence, Talisman, Qashqai, Juke"],
+ [/H5F/,"1.2 TCe benzinli","Renault / Dacia / Nissan","Clio IV, Megane III/IV, Captur, Kadjar, Kangoo, Qashqai"],[/H5H/,"1.3 TCe benzinli","Renault / Dacia / Nissan / Mercedes","Megane IV, Captur II, Kadjar, Duster II, Qashqai, Mercedes A/B (M282)"],
+ [/H4D/,"1.0 SCe benzinli","Renault / Dacia","Clio V, Sandero, Logan"],[/H4B/,"0.9 TCe benzinli","Renault / Dacia","Clio IV, Captur, Sandero"],[/H4J/,"1.4 TCe benzinli","Renault","Megane III, Scenic III"],
+ [/R9M/,"1.6 dCi dizel","Renault / Nissan / Opel","Megane, Scenic, Kadjar, Talisman, Trafic, Qashqai, Vivaro"],[/M9R/,"2.0 dCi dizel","Renault / Nissan / Opel","Laguna, Trafic, Koleos, Qashqai, X-Trail, Vivaro"],
+ [/F4R/,"2.0 16V benzinli","Renault / Dacia","Megane, Laguna, Duster"],[/F9Q/,"1.9 dCi dizel","Renault","Megane II, Laguna, Trafic, Kangoo"],[/G9U/,"2.5 dCi dizel","Renault / Opel","Trafic, Master, Vivaro, Movano"],
+ [/(?:CAY[A-E]|CLH[AB]|CRK[AB]|CXX[AB]|DGT[A-E]|DDY[A-C])/,"1.6 TDI dizel","VW / Audi / Skoda / Seat","Golf, Jetta, Passat, Caddy, Polo, Octavia, Leon, A3"],
+ [/(?:CFF[A-E]|CBA[AB]|CBB[AB]|CFH[CF]|CUN[A-C]|DFG[AC]|DBG[AC]|CRL[BC])/,"2.0 TDI dizel","VW / Audi / Skoda / Seat","Golf, Passat, Tiguan, Caddy, Transporter, Octavia, Superb, A4"],
+ [/(?:BXE|BKC|BLS|BJB|BRU|BKD|BMM|AXR|ASZ|ATD)/,"1.9 / 2.0 TDI (PD) dizel","VW / Audi / Skoda / Seat","Golf V, Jetta, Passat B6, Caddy, Octavia II, Leon"],
+ [/(?:CBZ[AB]|CJZ[A-D]|CYV[AB])/,"1.2 TSI benzinli","VW / Audi / Skoda / Seat","Polo, Golf, Caddy, Fabia, Octavia, Ibiza, Leon"],
+ [/(?:CAX[AC]|CTH[A-E]|CAV[A-G]|CZC[AB]|CZD[AB]|CZE[A-C]|CPT[AB])/,"1.4 TSI benzinli","VW / Audi / Skoda / Seat","Golf, Jetta, Passat, Tiguan, Polo, Octavia, Superb, Leon, A3"],
+ [/(?:DAD[AB]|DPC[AB]|DXD[AB])/,"1.5 TSI evo benzinli","VW / Audi / Skoda / Seat","Golf VII/VIII, Passat B8, T-Roc, Octavia, Karoq, Leon"],
+ [/(?:CHZ[A-L]|DKR[AF]|DLA[AC])/,"1.0 TSI benzinli","VW / Audi / Skoda / Seat","Polo, Golf, T-Roc, Fabia, Octavia, Ibiza, Arona"],
+ [/(?:BSE|BSF|CCSA|CWV[AB]|BGU|CFNA|CLSA)/,"1.6 MPI benzinli","VW / Skoda / Seat","Golf, Jetta, Caddy, Polo, Octavia, Leon"],
+ [/(?:BUD|BCA|CGG[AB]|BXW|BKY)/,"1.4 16V benzinli","VW / Skoda / Seat","Golf, Polo, Caddy, Fabia, Ibiza"],
+ [/DV6[A-Z0-9]{0,6}|9H[XYZPR]|BH[XYZ]/,"1.6 HDi / BlueHDi dizel","Peugeot / Citroën / Ford / Volvo / Mini","206, 207, 208, 301, 308, 2008, 3008, Partner, Berlingo, C3, C4, C-Elysee, Focus, Fiesta"],
+ [/DV4[A-Z0-9]{0,5}|8H[XZ]/,"1.4 HDi dizel","Peugeot / Citroën / Ford","206, 207, C2, C3, Fiesta"],[/DV5[A-Z0-9]{0,5}/,"1.5 BlueHDi dizel","Peugeot / Citroën / Opel","208, 308, 2008, 3008, Rifter, Berlingo, C4, Corsa F, Astra L"],
+ [/DW10[A-Z0-9]{0,6}|RH[RFE]/,"2.0 HDi dizel","Peugeot / Citroën","307, 308, 407, 508, Expert, Jumpy, C4, C5"],[/EP6[A-Z0-9]{0,5}/,"1.6 VTi / THP benzinli","Peugeot / Citroën / Mini","207, 208, 308, 3008, C4, Mini R56"],
+ [/EB2[A-Z0-9]{0,5}/,"1.2 PureTech benzinli","Peugeot / Citroën / Opel","208, 2008, 301, 308, C3, C-Elysee, Corsa F"],[/TU3[A-Z0-9]{0,4}|TU5[A-Z0-9]{0,4}/,"1.4 / 1.6 TU benzinli","Peugeot / Citroën","206, 207, 307, Partner, Berlingo, C3"],
+ [/G4F[ACDGJ]/,"1.4 / 1.6 Gamma benzinli","Hyundai / Kia","Accent Blue, i20, i30, Elantra, Rio, Ceed"],[/G4L[ACE]|G3LA/,"1.0–1.4 Kappa benzinli","Hyundai / Kia","i10, i20, Accent Blue, Picanto, Rio"],
+ [/D4F[BCE]/,"1.4 / 1.6 CRDi dizel","Hyundai / Kia","Accent Blue, i20, i30, Elantra, Tucson, Rio, Ceed, Sportage"],[/D4HA|D4HB/,"2.0 / 2.2 CRDi dizel","Hyundai / Kia","Tucson, Santa Fe, Sportage, Sorento"],
+ [/D4CB/,"2.5 CRDi dizel","Hyundai / Kia","H-1 / Starex, Sorento, K2500"],[/G4E[CE]/,"1.4 / 1.5 Alpha benzinli","Hyundai","Accent Admire / Era, Getz"],[/G4N[AB]|G4KD/,"2.0 benzinli","Hyundai / Kia","Elantra, Tucson, ix35, Sportage"],
+ [/1ZR-F[AE]{1,2}/,"1.6 benzinli","Toyota","Corolla, Auris, Verso"],[/2ZR-FXE/,"1.8 hibrit","Toyota","C-HR, Corolla, Auris, Prius"],[/2ZR-FA?E/,"1.8 benzinli","Toyota","Corolla, Auris"],[/1NR-FE/,"1.33 benzinli","Toyota","Yaris, Auris, Corolla"],
+ [/1ND-TV/,"1.4 D-4D dizel","Toyota / Mini","Yaris, Auris, Corolla, Verso"],[/1KD-FTV/,"3.0 D-4D dizel","Toyota","Hilux, Land Cruiser"],[/2KD-FTV/,"2.5 D-4D dizel","Toyota","Hilux, Hiace"],[/2GD-FTV/,"2.4 D-4D dizel","Toyota","Hilux (2015-)"],
+ [/1GD-FTV/,"2.8 D-4D dizel","Toyota","Hilux, Land Cruiser Prado"],[/1KR-FE/,"1.0 benzinli","Toyota / Peugeot / Citroën","Aygo, Yaris, 107, C1"],[/[34]ZZ-FE/,"1.4 / 1.6 benzinli","Toyota","Corolla, Auris"],
+ [/L13[AZB]\d?/,"1.3 i-VTEC benzinli","Honda","Jazz, City"],[/L15[ABZ]\d?/,"1.5 i-VTEC / Turbo benzinli","Honda","Jazz, City, Civic X"],[/R18[AZ]\d?/,"1.8 i-VTEC benzinli","Honda","Civic VIII/IX"],[/N16A\d?/,"1.6 i-DTEC dizel","Honda","Civic IX/X, CR-V"],
+ [/[ABZ]1[3-9]DT[A-Z]/,"CDTI dizel","Opel","Corsa, Astra, Meriva, Combo, Insignia, Zafira"],[/[ABZ]1[0-8](?:XE[A-Z]|NE[TLF]|XEP)/,"benzinli","Opel","Corsa, Astra, Meriva, Insignia, Zafira"],[/[AB]20DT[A-Z]/,"2.0 CDTI dizel","Opel","Insignia, Astra J, Zafira C"],
+ [/199A[23]000|199B[14]000|223A9000/,"1.3 Multijet dizel","Fiat / Opel","Doblo, Fiorino, Linea, Punto, Egea, Corsa, Combo"],[/350A1000/,"1.4 8V Fire benzinli","Fiat","Punto, Linea, Fiorino, Doblo"],[/55266963|46341162/,"1.3 Multijet dizel","Fiat","Egea, Doblo"],
+ [/OM\s?651/,"2.1 / 2.2 CDI dizel","Mercedes-Benz","C, E, Sprinter, Vito, Viano"],[/OM\s?646/,"2.2 CDI dizel","Mercedes-Benz","C, E, Sprinter, Vito"],[/OM\s?642/,"3.0 V6 CDI dizel","Mercedes-Benz","E, ML, Sprinter"],[/OM\s?654/,"2.0 dizel","Mercedes-Benz","C, E, Vito"],
+ [/OM\s?607/,"1.5 dCi dizel (Renault K9K)","Mercedes-Benz","A, B, CLA, Citan"],[/OM\s?611|OM\s?612/,"2.2 / 2.7 CDI dizel","Mercedes-Benz","C, E, Sprinter, Vito"],[/M\s?27[0124]/,"benzinli (M27x)","Mercedes-Benz","A, B, C, E"],
+ [/[BN]4[67]D?\d{0,2}|[BN]57|[MN]47|M57|N20|B48|B38|N13|N4[36]|N52|N5[45]|B58/,"BMW motoru","BMW / Mini","1, 3, 5 Serisi, X1, X3, X5, Mini"],
+];
+function findEngines(U){
+  const out=[];const ctx=/MOTOR|ENGINE|MOTEUR|MOT KOD|MOTORKENN/.test(U);
+  for(const [re,name,make,models] of ENG){
+    for(const m of U.matchAll(new RegExp("(?<![A-Z0-9])("+re.source+")(?![A-Z0-9])","g"))){
+      const c=m[1].replace(/\s/g,"");
+      if(c.length<=3&&/^[BMN]\d\d$/.test(c)&&!ctx&&!/BMW|MINI/.test(U))continue; // N47, B47 gibi kısa kodlar bağlam ister
+      if(/^M27/.test(c)&&!ctx&&!/MERCEDES|BENZ/.test(U))continue;
+      if(/^[ABZ]1\d/.test(c)&&!ctx&&!/OPEL|VAUXHALL|CHEVROLET/.test(U))continue;
+      if(/^(9H|8H|BH|RH)/.test(c)&&!ctx&&!/PEUGEOT|CITROEN|HDI/.test(U))continue;
+      if(/^[A-Z]{3,4}$/.test(c)&&!ctx&&!/VW|VOLKSWAGEN|AUDI|SKODA|SEAT|TDI|TSI|MPI/.test(U))continue; // BXE, CAYC…
+      if(!out.some(o=>o.code===c))out.push({code:c,name,make,models});
+    }
+  }
+  return out;
+}
+
 /* ---------- Ana çözümleme ---------- */
 function decode(text){
   const raw=String(text||""),U=prep(raw),seen=new Set(),res={eans:[],badEans:[],parts:[],oes:[],universal:[],vehicles:[],brands:brandsIn(U)};
@@ -474,22 +561,24 @@ function decode(text){
   const take=(s,e)=>{for(let i=s;i<e;i++)if(used.has(i))return false;for(let i=s;i<e;i++)used.add(i);return true;};
   // Yan sanayi numaraları (markası kutuda yazıyorsa öncelik ona)
   const rules=[...AFTER].sort((a,b)=>(res.brands.includes(b[0])?1:0)-(res.brands.includes(a[0])?1:0));
-  for(const [brand,re,tk] of rules){
+  for(const [brand,re,tk0] of rules){
     const g=new RegExp(re.source,"g");
     for(const m of U.matchAll(g)){
       const code=m[0].trim();if(seen.has(key(code)))continue;
       const generic=/^\d+$/.test(key(code))&&!/\s/.test(code);
-      if((tk===null||["Monroe","KYB","Valeo","Textar","LuK","Brembo"].includes(brand)||generic)&&!res.brands.includes(brand))continue; // belirsiz desenler sadece marka yazıyorsa
+      const x=typeof tk0==="function"?tk0(code.replace(/\s/g,"")):{type:tk0},tk=x.type;
+      if((tk0===null||AMBIG.includes(brand)||generic||(brand==="Delphi"&&/^T[CA]/.test(key(code))))&&!res.brands.includes(brand))continue; // belirsiz desenler sadece marka yazıyorsa
       const pre=key(code).replace(/\d.*$/,"");
       if(!res.brands.includes(brand)&&pre.length<=2){ // kısa önekler (W, C, DF, OX…) ancak marka ya da ilgili kelime varsa
-        const ctx={Filtron:/FILT/,"Mann-Filter":/FILT/,Mahle:/FILT/,TRW:/BRAKE|BREMS|FREN|DISC|DISK|PAD|BALATA/,NGK:/SPARK|BUJI|ZUND/}[brand];
+        const ctx={Filtron:/FILT/,"Mann-Filter":/FILT/,Mahle:/FILT/,Hengst:/FILT/,TRW:/BRAKE|BREMS|FREN|DISC|DISK|PAD|BALATA/,Delphi:/BRAKE|BREMS|FREN|DISC|DISK|PAD|BALATA|ARM|ROD|SALINCAK|ROT/,NGK:/SPARK|BUJI|ZUND/,Denso:/SPARK|BUJI|ZUND|LAMBDA|OXYGEN/,Japanparts:/FILT|BRAKE|FREN|PAD|DISC|DISK|BALATA/}[brand];
         if(ctx&&!ctx.test(U))continue;
       }
-      if(brand==="NGK"&&!res.brands.includes("NGK")&&!/SPARK|BUJI|ZUND|BOUGIE/.test(U))continue;
+      if((brand==="NGK"||brand==="Denso")&&!res.brands.includes(brand)&&!/SPARK|BUJI|ZUND|BOUGIE|LAMBDA|OXYGEN/.test(U))continue;
+      if(brand==="Japanparts"&&!res.brands.includes(brand)&&!/FILT|BRAKE|FREN|PAD|DISC|DISK|BALATA/.test(U))continue;
       if(res.eans.some(e=>e.code.includes(key(code))))continue;
       if(!take(m.index,m.index+m[0].length))continue;
       seen.add(key(code));
-      res.parts.push({brand,code,type:ty(tk),brandOnBox:res.brands.includes(brand)});
+      res.parts.push({brand,code,type:ty(tk),brandOnBox:res.brands.includes(brand),carBrand:x.carBrand||null});
     }
   }
   // OE numaraları
@@ -510,6 +599,10 @@ function decode(text){
   }
   res.universal=universal(U);
   res.vehicles=vehicles(raw);
+  res.vins=findVins(U);
+  // Şasiden çıkan yıl, kasası belirsiz araca kasa seçtirir
+  for(const v of res.vins)if(v.year)for(const x of res.vehicles)if(!x.gen&&v.make.includes(x.make.split("-")[0])){const e=VDB.find(q=>q.make===x.make&&q.model===x.model);const g=e&&e.gens.find(g=>g.from&&v.year>=g.from&&(!g.to||v.year<=g.to));if(g){x.gen=g.code;x.years=`${g.from||""}–${g.to||""}`;}}
+  res.engines=findEngines(U).filter(e=>!res.parts.some(p=>key(p.code).includes(e.code))&&!res.oes.some(o=>key(o.code).includes(e.code))&&!res.vins.some(v=>v.vin.includes(e.code)));
   // Özet: en güvenilir tür / marka / numara
   res.kwType=kwType(U);
   const cand=[...(res.kwType?[{t:res.kwType,w:2}]:[]),...res.parts.filter(p=>p.type).map(p=>({t:p.type,w:p.brandOnBox?5:3,src:p})),...res.oes.filter(o=>o.type).map(o=>({t:o.type,w:2,src:o})),...res.universal.map(u=>({t:u.type,w:2,src:u}))];
@@ -528,12 +621,15 @@ function decode(text){
     partNo:main?main.code:(res.universal[0]?res.universal[0].code:(oe1?oe1.code:null)),
     ean:res.eans[0]?res.eans[0].code:null,
     oe:res.oes.map(o=>o.code),
-    carBrands:[...new Set(res.oes.map(o=>o.carBrand))],
+    carBrands:(a=>a.filter(b=>!a.some(c=>c!==b&&b.split(" / ").every(x=>c.split(" / ").includes(x)))))([...new Set([...res.oes.map(o=>o.carBrand),...res.parts.map(p=>p.carBrand)].filter(b=>b&&b!=="Belirsiz"))]),
+    vin:res.vins[0]?res.vins[0].vin:null,
+    vinInfo:res.vins[0]?[res.vins[0].make,res.vins[0].model,res.vins[0].year&&("model yılı "+res.vins[0].year)].filter(Boolean).join(" · "):null,
+    engines:res.engines.map(e=>`${e.code} (${e.name}, ${e.make})`),
     vehicles:res.vehicles.map(v=>`${v.make} ${v.model}${v.gen?" "+v.gen:""}${v.years&&v.years!=="–"?` (${v.years})`:""}`),
-    confidence:(main&&main.brandOnBox&&main.type)||(genuine&&oe1&&oe1.type)?"yüksek":best?"orta":"düşük"
+    confidence:(main&&main.brandOnBox&&main.type)||(genuine&&oe1&&oe1.type)||(!best&&res.vins.some(v=>v.model))?"yüksek":best||res.vins.length||res.engines.length?"orta":"düşük"
   };
   return res;
 }
-const API={decode,vehicles,fixVehicleWords,eanCheck,eanFix,gs1Country,eanBrand,VDB,TYPES:T,prep};
+const API={decode,vinDecode,findEngines,vehicles,fixVehicleWords,eanCheck,eanFix,gs1Country,eanBrand,VDB,TYPES:T,prep};
 if(typeof module!=="undefined"&&module.exports)module.exports=API;else root.PDB=API;
 })(typeof window!=="undefined"?window:globalThis);
