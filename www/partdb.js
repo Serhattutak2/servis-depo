@@ -440,9 +440,11 @@ function vehicles(text){
         const after=words.slice(i+parts.length,i+parts.length+10).join(" ");
         let gen=null;
         const rom=after.match(/^(I{1,3}|IV|V|VI{1,3})\b/);if(rom)gen=v.gens.find(g=>g.code.split(" ")[0]===rom[1])||null;
-        if(!gen)for(const g of v.gens){const codes=g.code.split(/[ \/]/).filter(c=>c.length>=2&&!/^(I{1,3}|IV|V|VI{1,3})$/.test(c));if(codes.some(c=>new RegExp("(^| )"+c.replace(/[^A-Z0-9]/gi,"")+"( |$)").test(after.slice(0,40)))){gen=g;break;}}
+        if(!gen)for(const g of v.gens){const codes=g.code.split(/[ \/]/).filter(c=>c.length>=2&&!/^(I{1,3}|IV|V|VI{1,3})$/.test(c));if(codes.some(c=>new RegExp("(^| )"+up(c).replace(/[^A-Z0-9]/g,"")+"( |$)").test(after.slice(0,40)))){gen=g;break;}}
+        if(!gen&&parts.length>1){const last=parts.slice(1);gen=v.gens.find(g=>g.code.split(/[ \/]/).some(c=>c.length>=3&&last.includes(c.toUpperCase())))||null;} // "Accent Blue" → RB Blue
         const ym=after.match(/(?:\d{1,2} )?((?:19|20)\d{2})(?: \d{1,2})?(?: ((?:19|20)\d{2}))?/);
-        if(!gen&&ym){const y=+ym[1];gen=v.gens.find(g=>g.from&&y>=g.from-1&&(!g.to||y<=g.to))||null;}
+        if(!gen&&ym){const a=+ym[1],b=ym[2]?+ym[2]:a,ov=g=>Math.min(b,g.to||2100)-Math.max(a,g.from)+(a>=g.from?0.5:0);
+          const c=v.gens.filter(g=>g.from&&a>=g.from-1&&(!g.to||a<=g.to+1)).sort((x,y)=>ov(y)-ov(x));gen=c[0]||null;}
         if(!gen&&v.gens.length===1)gen=v.gens[0];
         const k=v.make+"|"+v.model+"|"+(gen?gen.code:"");
         const e=out.get(k)||{make:v.make,model:v.model,gen:gen?gen.code:"",years:gen?`${gen.from||""}–${gen.to||""}`:"",fixed:w!==N&&!names.includes(w),n:0};
@@ -499,7 +501,7 @@ const ENG=[
  [/K9K/,"1.5 dCi dizel","Renault / Dacia / Nissan","Clio, Symbol, Megane, Fluence, Kangoo, Logan, Sandero, Duster, Qashqai, Juke"],
  [/K4M/,"1.6 16V benzinli","Renault / Dacia","Clio, Symbol, Megane, Fluence, Scenic, Logan, Duster"],
  [/K7J/,"1.4 8V benzinli","Renault / Dacia","Clio Symbol, Logan, Sandero"],[/K7M/,"1.6 8V benzinli","Renault / Dacia","Clio, Symbol, Kangoo, Logan, Sandero"],
- [/D4F/,"1.2 16V benzinli","Renault","Clio, Symbol, Twingo, Kangoo"],[/H4M/,"1.6 16V benzinli","Renault / Nissan","Megane IV, Fluence, Talisman, Qashqai, Juke"],
+ [/D4F(?![BCE])/,"1.2 16V benzinli","Renault","Clio, Symbol, Twingo, Kangoo"],[/H4M/,"1.6 16V benzinli","Renault / Nissan","Megane IV, Fluence, Talisman, Qashqai, Juke"],
  [/H5F/,"1.2 TCe benzinli","Renault / Dacia / Nissan","Clio IV, Megane III/IV, Captur, Kadjar, Kangoo, Qashqai"],[/H5H/,"1.3 TCe benzinli","Renault / Dacia / Nissan / Mercedes","Megane IV, Captur II, Kadjar, Duster II, Qashqai, Mercedes A/B (M282)"],
  [/H4D/,"1.0 SCe benzinli","Renault / Dacia","Clio V, Sandero, Logan"],[/H4B/,"0.9 TCe benzinli","Renault / Dacia","Clio IV, Captur, Sandero"],[/H4J/,"1.4 TCe benzinli","Renault","Megane III, Scenic III"],
  [/R9M/,"1.6 dCi dizel","Renault / Nissan / Opel","Megane, Scenic, Kadjar, Talisman, Trafic, Qashqai, Vivaro"],[/M9R/,"2.0 dCi dizel","Renault / Nissan / Opel","Laguna, Trafic, Koleos, Qashqai, X-Trail, Vivaro"],
@@ -530,6 +532,13 @@ const ENG=[
  [/OM\s?607/,"1.5 dCi dizel (Renault K9K)","Mercedes-Benz","A, B, CLA, Citan"],[/OM\s?611|OM\s?612/,"2.2 / 2.7 CDI dizel","Mercedes-Benz","C, E, Sprinter, Vito"],[/M\s?27[0124]/,"benzinli (M27x)","Mercedes-Benz","A, B, C, E"],
  [/[BN]4[67]D?\d{0,2}|[BN]57|[MN]47|M57|N20|B48|B38|N13|N4[36]|N52|N5[45]|B58/,"BMW motoru","BMW / Mini","1, 3, 5 Serisi, X1, X3, X5, Mini"],
 ];
+// Triger tipi: sadece kesin bilinen motorlar (bilinmeyende hiçbir şey söylenmez)
+const TIMING=[
+ ["kayış",/^(K9K|K4M|K7J|K7M|D4F(?![A-Z])|F4R|F9Q|OM607|CAY|CLH|CRK|CXX|DGT|DDY|CFF|CBA|CBB|CFH|CUN|DFG|DBG|CRL|BXE|BKC|BLS|BJB|BRU|BKD|BMM|AXR|ASZ|ATD|CJZ|CYV|CZC|CZD|CZE|CPT|DAD|DPC|DXD|CHZ|DKR|DLA|CWV|BSE|BSF|DV6|9H[XYZPR]|BH[XYZ]|DV4|8H[XZ]|DW10|RH[RFE]|TU3|TU5|350A1000|[AZ]16XER|G4E[CE]|1KD|2KD)/],
+ ["yağ içi kayış",/^EB2/],
+ ["zincir",/^(H5F|H5H|H4D|H4B|H4M|H4J|CBZ|CAX|CTH|CAV|EP6|1ZR|2ZR|1NR|1KR|2GD|1GD|L13|L15|R18|N16|[AZ]13DT|199A|199B|223A9000|55266963|46341162|OM\s?6(?:51|46|42|54)|M27|[BN]4[67]|[BN]57|N20|B48|B38|N13|G4F|G4L|G3LA|D4F[BCE]|D4H|G4KD|G4N|Z14XEP|A14XER|A14NET)/],
+];
+function timingOf(code){const k=key(code);for(const [kind,re] of TIMING)if(re.test(k))return kind;return null;}
 function findEngines(U){
   const out=[];const ctx=/MOTOR|ENGINE|MOTEUR|MOT KOD|MOTORKENN/.test(U);
   for(const [re,name,make,models] of ENG){
@@ -579,6 +588,25 @@ function ruhsat(text){
     if(!out.make&&out.vinInfo)out.make=out.vinInfo.make.replace(/\s*\(.*\)$/,"").replace(/^Tofaş$/,"Fiat");}
   out.carName=[out.make,out.model].filter(Boolean).join(" ");
   return out;
+}
+
+/* ---------- Parça araca uyuyor mu? (ürünün "uyumlu araçlar" yazısı ↔ iş emrindeki araç) ---------- */
+const VMEMO=new Map();
+function vehMemo(t){t=String(t||"");if(!VMEMO.has(t)){if(VMEMO.size>3000)VMEMO.clear();VMEMO.set(t,vehicles(t));}return VMEMO.get(t);}
+function genForYear(make,model,year){const e=VDB.find(q=>q.make===make&&q.model===model);return e&&year?(e.gens.find(g=>g.from&&+year>=g.from&&(!g.to||+year<=g.to))||null):null;}
+// 2: kasa/yıl da tutuyor · 1: model tutuyor (kasa belirsiz) · 0: uymuyor ya da bilinmiyor
+function fitScore(vehText,carName,year){
+  const car=vehMemo(carName)[0];if(!car)return 0;
+  const cg=car.gen||(genForYear(car.make,car.model,year)||{}).code||"";
+  let best=0;
+  for(const v of vehMemo(vehText)){
+    if(v.make!==car.make||v.model!==car.model)continue;
+    if(v.gen&&cg){if(v.gen===cg)return 2;continue;}
+    const m=String(v.years||"").match(/(\d{4})\D+(\d{4})?/);
+    if(m&&year){if(+year>=+m[1]-1&&(!m[2]||+year<=+m[2]))best=Math.max(best,2);continue;}
+    best=Math.max(best,1);
+  }
+  return best;
 }
 
 /* ---------- Ana çözümleme ---------- */
@@ -665,6 +693,6 @@ function decode(text){
   };
   return res;
 }
-const API={decode,vinDecode,findEngines,ruhsat,engineFromNo,vehicles,fixVehicleWords,eanCheck,eanFix,gs1Country,eanBrand,VDB,TYPES:T,prep};
+const API={decode,fitScore,timingOf,vinDecode,findEngines,ruhsat,engineFromNo,vehicles,fixVehicleWords,eanCheck,eanFix,gs1Country,eanBrand,VDB,TYPES:T,prep};
 if(typeof module!=="undefined"&&module.exports)module.exports=API;else root.PDB=API;
 })(typeof window!=="undefined"?window:globalThis);

@@ -516,6 +516,18 @@ function woSheet(id){
   drawWo();
 }
 function history(plate,exceptId){const k=plateKey(plate);if(k.length<4)return [];return [...S.orders.values()].filter(o=>o.id!==exceptId&&plateKey(o.plate)===k).sort((a,b)=>b.createdAt-a.createdAt);}
+function fitHtml(){
+  if(!window.PDB||norm(wo.model||"").length<3)return "";
+  const hits=[...S.products.values()].filter(p=>p.vehicle).map(p=>[p,PDB.fitScore(p.vehicle,wo.model,wo.year)]).filter(x=>x[1]>0)
+    .sort((a,b)=>((qtyOf(b[0])>0)-(qtyOf(a[0])>0))||(b[1]-a[1])||a[0].name.localeCompare(b[0].name,"tr"));
+  if(!hits.length)return "";
+  const inStock=hits.filter(x=>qtyOf(x[0])>0).length;
+  return `<div class="card stack" style="gap:8px"><div class="sectionhd"><b>Depoda bu araca uyanlar</b><span class="muted" style="font-size:13px">${inStock} stokta</span></div>
+    <div class="list">${hits.slice(0,12).map(([p,sc])=>{const l=locsOf(p),q=qtyOf(p);return `<button class="item" type="button" data-act="wo-fit-take" data-id="${esc(p.id)}" ${q?"":"disabled"} style="${q?"":"opacity:.55"}">
+      <div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${esc([p.brand,p.partNo].filter(Boolean).join(" · "))}${sc===1?" · kasayı kontrol et":""}</div></div>
+      ${q?`<span>${l.map(([sh,v])=>`<span class="tag">${esc(sh)}</span> ${v}`).join(" ")}</span>`:`<span class="pill warn">Stokta yok</span>`}</button>`;}).join("")}</div>
+    <div class="muted" style="font-size:12px">Ürünün “uyumlu araçlar” yazısına göre. Dokununca rafından alınır ve bu iş emrine yazılır.</div></div>`;
+}
 function historyHtml(){
   const h=history(wo.plate,wo.id),v=S.vehicles.get(plateKey(wo.plate));
   if(!h.length&&!v)return "";
@@ -525,18 +537,24 @@ function historyHtml(){
 function suggestions(){
   const km=+wo.km||0;if(km<1000)return [];
   const fuel=wo.fuel||"",hist=history(wo.plate,wo.id);
-  return SCHEDULE.filter(s=>!(s.skip||[]).includes(fuel)&&(!s.only||s.only.includes(fuel))&&!wo.tasks.some(t=>t.t===s.t)).map(s=>{
+  const chain=window.PDB&&wo.engine&&PDB.timingOf(wo.engine)==="zincir";
+  return SCHEDULE.filter(s=>!(s.skip||[]).includes(fuel)&&(!s.only||s.only.includes(fuel))&&!wo.tasks.some(t=>t.t===s.t)&&!(chain&&/^Triger/.test(s.t))).map(s=>{
     const iv=s.km[fuel]||s.km.def;
     const last=hist.find(o=>+o.km&&(o.tasks||[]).some(t=>t.t===s.t&&t.done));
     if(last){const since=km-(+last.km);return since>=iv*0.9?{...s,why:`son ${kmFmt(last.km)} km'de yapıldı, ${kmFmt(since)} km geçti`,hot:since>iv*1.1}:null;}
     const r=km%iv;return km>=iv*0.85&&(r>=iv*0.85||r<=iv*0.15)?{...s,why:`her ${kmFmt(iv)} km'de`}:null;
   }).filter(Boolean);
 }
+function timingNote(){
+  const t=window.PDB&&wo.engine?PDB.timingOf(wo.engine):null;if(!t)return "";
+  const code=String(wo.engine).split(/[ ·]/)[0];
+  return `<div class="notice ${t==="zincir"?"ok":"info"}" style="font-size:14px">${t==="zincir"?`<b>${esc(code)}</b> motorda triger <b>zincirli</b>; kayış değişimi yok. Zincir sesi ve gergi kontrolü yeterli.`:t==="yağ içi kayış"?`<b>${esc(code)}</b> motorda triger kayışı <b>yağın içinde</b> çalışır. Üreticinin önerdiği yağı kullan, kayış aşınmasını kontrol et.`:`<b>${esc(code)}</b> motorda triger <b>kayışlı</b>. Değişim aralığını üreticiye göre takip et.`}</div>`;
+}
 function sugHtml(){
-  if(!(+wo.km))return `<div class="muted" style="font-size:14px">Kilometreyi yazınca o km'de yapılması gereken bakımlar burada önerilir.</div>`;
+  if(!(+wo.km))return timingNote()+`<div class="muted" style="font-size:14px">Kilometreyi yazınca o km'de yapılması gereken bakımlar burada önerilir.</div>`;
   const s=suggestions();
-  if(!s.length)return `<div class="notice ok" style="font-size:14px">${kmFmt(wo.km)} km için bekleyen periyodik bakım görünmüyor.</div>`;
-  return `<div class="stack" style="gap:6px"><div class="eyebrow">${kmFmt(wo.km)} km için öneriler</div>
+  if(!s.length)return timingNote()+`<div class="notice ok" style="font-size:14px">${kmFmt(wo.km)} km için bekleyen periyodik bakım görünmüyor.</div>`;
+  return timingNote()+`<div class="stack" style="gap:6px"><div class="eyebrow">${kmFmt(wo.km)} km için öneriler</div>
   ${s.map(x=>`<button class="item sug" type="button" data-act="wo-quick" data-t="${esc(x.t)}"><div class="grow"><div class="t">+ ${esc(x.t)}</div><div class="s">${esc(x.why)}${x.note?" · "+esc(x.note):""}</div></div><span class="pill ${x.hot?"bad":"warn"}">${x.hot?"Gecikmiş":"Zamanı"}</span></button>`).join("")}
   ${s.length>1?`<button class="btn sm" type="button" data-act="wo-sug-all">Önerilerin hepsini ekle</button>`:""}</div>`;
 }
@@ -568,7 +586,7 @@ function totHtml(){
 function fuelHtml(){return FUELS.map(f=>`<button class="chipbtn" type="button" data-act="wo-fuel" data-f="${f}" aria-pressed="${wo.fuel===f}">${f}</button>`).join("");}
 function staffHtml(){const st=[...S.staff.values()];return st.length?st.map(s=>`<button class="chipbtn" type="button" data-act="wo-staff" data-id="${esc(s.id)}" aria-pressed="${wo.staff.includes(s.id)}">${esc(s.name)}</button>`).join(""):`<span class="muted">Ayarlar › Personel'den ekle.</span>`;}
 function tasksHtml(){const o=wo;return `${o.tasks.length?`<div>${o.tasks.map((t,i)=>`<div class="chk"><input type="checkbox" id="wt${i}" data-act="wo-task" data-i="${i}" ${t.done?"checked":""} aria-label="Yapıldı"><label for="wt${i}" class="grow" style="${t.done?"text-decoration:line-through;color:var(--muted)":""}">${esc(t.t)}</label><input class="price" id="tp${i}" inputmode="decimal" value="${priceVal(t.price)}" placeholder="₺" data-in="tprice" data-i="${i}" aria-label="${esc(t.t)} fiyatı"><button class="btn sm link" data-act="wo-task-del" data-i="${i}" aria-label="Sil">Sil</button></div>`).join("")}</div>`:""}
-    <div class="chips">${QUICK.filter(q=>!o.tasks.some(t=>t.t===q)).map(t=>`<button class="chipbtn" type="button" data-act="wo-quick" data-t="${esc(t)}">+ ${esc(t)}</button>`).join("")}</div>`;}
+    <div class="chips">${QUICK.filter(q=>!o.tasks.some(t=>t.t===q)&&!(/^Triger/.test(q)&&window.PDB&&o.engine&&PDB.timingOf(o.engine)==="zincir")).map(t=>`<button class="chipbtn" type="button" data-act="wo-quick" data-t="${esc(t)}">+ ${esc(t)}</button>`).join("")}</div>`;}
 function partsHtml(){const o=wo;return `${o.parts.length?`<div>${o.parts.map((p,i)=>`<div class="chk"><span class="grow">${esc(p.name)} <span class="muted">×${p.qty}${p.manual?"":" · depodan"}</span></span><input class="price" id="pp${i}" inputmode="decimal" value="${priceVal(p.price)}" placeholder="₺" data-in="pprice" data-i="${i}" aria-label="${esc(p.name)} birim fiyatı">${p.manual?`<button class="btn sm link" data-act="wo-part-del" data-i="${i}">Sil</button>`:""}</div>`).join("")}</div>`:""}`;}
 function woRefresh(){
   const set=(id,h)=>{const e=document.getElementById(id);if(e)e.innerHTML=h;};
@@ -583,13 +601,14 @@ function drawWo(){
   <div class="card stack"><b>Araç</b>
     <div class="stack" style="gap:6px"><label class="f">Marka model <div class="withmic"><input id="woModel" value="${esc(o.model)}" placeholder="Yaz: egea, focus, clio…" data-in="womodel" autocomplete="off" autocapitalize="words">${micBtn("woModel")}</div></label>
     <div id="modelSug" class="suggest"></div></div>
-    <div class="grid2"><label class="f">Model yılı <input id="woYear" inputmode="numeric" maxlength="4" value="${esc(o.year)}" placeholder="2018"></label>
+    <div class="grid2"><label class="f">Model yılı <input id="woYear" inputmode="numeric" maxlength="4" data-in="woyear" value="${esc(o.year)}" placeholder="2018"></label>
     <label class="f">Kilometre <input id="woKm" inputmode="numeric" value="${kmFmt(o.km)}" placeholder="38.110" data-in="km" autocomplete="off"></label></div>
     <div class="grid2"><label class="f">Şasi no <input id="woVin" class="mono" value="${esc(o.vin||"")}" placeholder="17 hane" maxlength="17" style="text-transform:uppercase" autocomplete="off"></label>
-    <label class="f">Motor <input id="woEngine" value="${esc(o.engine||"")}" placeholder="K9K 1.5 dCi" autocomplete="off"></label></div>
+    <label class="f">Motor <input id="woEngine" data-in="woengine" value="${esc(o.engine||"")}" placeholder="K9K 1.5 dCi" autocomplete="off"></label></div>
     ${vinNote(o.vin)}
     <div class="chips" role="group" aria-label="Yakıt" id="woFuel">${fuelHtml()}</div>
   </div>
+  <div id="woFit">${fitHtml()}</div>
   <div id="woExp">${expHtml()}</div>
   <div class="card stack"><b>Araç sahibi</b><div class="grid2">
     <label class="f">Ad soyad <div class="withmic"><input id="woOwner" value="${esc(o.owner)}" placeholder="Ahmet Yılmaz" autocomplete="off">${micBtn("woOwner")}</div></label>
@@ -1174,7 +1193,8 @@ document.addEventListener("click",async ev=>{
     case "undo":el.disabled=true;await undo();break;
     case "cam":$("#cam").click();break;
     case "scan":openScanner();break;
-    case "model-pick":{readWo();wo.model=el.dataset.m;const i=$("#woModel");if(i)i.value=wo.model;$("#modelSug").innerHTML="";const e=$("#woExp");if(e)e.innerHTML=expHtml();break;}
+    case "model-pick":{readWo();wo.model=el.dataset.m;const i=$("#woModel");if(i)i.value=wo.model;$("#modelSug").innerHTML="";const e=$("#woExp");if(e)e.innerHTML=expHtml();const f=$("#woFit");if(f)f.innerHTML=fitHtml();break;}
+    case "wo-fit-take":{const p=S.products.get(id),l=locsOf(p);if(!p||!l.length)break;if(!(await saveWo()))break;startTask("out",l.length===1?{order:wo.id,shelf:l[0][0],pid:id}:{order:wo.id});if(l.length>1)toast("Rafı okut: "+l.map(x=>x[0]).join(", "));break;}
     case "open-url":openExternal(el.dataset.url);break;
     case "wa-pick":{const t=document.getElementById(el.dataset.target);if(t)sendWhatsApp("",t.value);break;}
     case "share-text":{const t=document.getElementById(el.dataset.target);if(t)shareText(t.value);break;}
@@ -1279,7 +1299,9 @@ document.addEventListener("input",ev=>{if(ev.isTrusted&&ev.target.closest&&ev.ta
     if(v&&wo._filled!==pk){wo._filled=pk;readWo();["model","year","fuel","owner","phone","vin","engine"].forEach(f=>{if(!wo[f]&&v[f])wo[f]=v[f];});drawWo();const pe=$("#woPlate");pe.focus();pe.setSelectionRange(pe.value.length,pe.value.length);toast("Kayıtlı araç bilgileri getirildi");return;}
     const h=$("#woHist");if(h)h.innerHTML=historyHtml();const sg=$("#woSug");if(sg)sg.innerHTML=sugHtml();}
   else if(k==="km"){const d=ev.target.value.replace(/\D/g,"").slice(0,7);wo.km=d;ev.target.value=kmFmt(d);const sg=$("#woSug");if(sg)sg.innerHTML=sugHtml();}
-  else if(k==="womodel"){wo.model=ev.target.value;$("#modelSug").innerHTML=modelSugHtml(wo.model);clearTimeout(S.mt);S.mt=setTimeout(()=>{const e=$("#woExp");if(e)e.innerHTML=expHtml();},300);}
+  else if(k==="womodel"){wo.model=ev.target.value;$("#modelSug").innerHTML=modelSugHtml(wo.model);clearTimeout(S.mt);S.mt=setTimeout(()=>{const e=$("#woExp");if(e)e.innerHTML=expHtml();const f=$("#woFit");if(f)f.innerHTML=fitHtml();},300);}
+  else if(k==="woyear"){wo.year=ev.target.value.replace(/\D/g,"");clearTimeout(S.mt);S.mt=setTimeout(()=>{const f=$("#woFit");if(f)f.innerHTML=fitHtml();},300);}
+  else if(k==="woengine"){wo.engine=ev.target.value;clearTimeout(S.mt);S.mt=setTimeout(()=>{const g=$("#woSug");if(g)g.innerHTML=sugHtml();const t=$("#woTasks");if(t)t.innerHTML=tasksHtml();},300);}
   else if(k==="tprice"){const t=wo.tasks[+ev.target.dataset.i];if(t)t.price=parseMoney(ev.target.value);$("#woTot").innerHTML=totHtml();}
   else if(k==="pprice"){const t=wo.parts[+ev.target.dataset.i];if(t)t.price=parseMoney(ev.target.value);$("#woTot").innerHTML=totHtml();}
   else if(k==="pickq"){const q=norm(ev.target.value);document.querySelectorAll("#pickList .item").forEach(b=>b.hidden=!!q&&!b.dataset.k.includes(q));}
