@@ -198,6 +198,15 @@ html.native-scan #scanVideo{display:none}
 .micbtn.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 input.filled,textarea.filled{border-color:var(--ok)}
 .ocrwords .chipbtn{font-family:var(--mono);font-size:13px}
+.ocrstep{font-weight:700;font-size:15px}
+.ocrrow{display:grid;gap:6px}
+.ocrpick{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 6px 8px}
+.ocrpick[hidden]{display:none}
+.ocrdone{color:var(--ok,#15803d);font-size:13px;font-weight:700}
+.ocrlines{display:grid;gap:6px;max-height:46vh;overflow:auto}
+.ocrline{text-align:left;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:11px 12px;font:600 16px var(--body);cursor:pointer;min-height:46px;word-break:break-word}
+.ocrline[aria-pressed=true]{border-color:var(--ok,#15803d);background:color-mix(in srgb,var(--ok,#15803d) 10%,var(--surface))}
+input.flash,textarea.flash{outline:3px solid var(--accent);outline-offset:1px}
 </style>
 </head>
 <body>
@@ -294,10 +303,10 @@ function offlineNote(){return S.offline?`<div class="notice bad">Kayıtlar telef
 function vHome(){
   return `${offlineNote()}<section class="stack">${homeSearch()}</section><div id="homeBody" class="stack" style="gap:18px">${homeBody()}</div>`;
 }
-function homeSearch(){return `<div class="withmic"><input id="q" class="huge" type="search" placeholder="Ne arıyorsun? ör. balata, megane 2012" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;}
+function homeSearch(){return `<div class="withmic"><input id="q" class="huge" type="search" placeholder="Parça ara… ör. balata" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;}
 function homeBody(){
   const q=norm(S.q);
-  const search=`<div class="withmic"><input id="q" class="huge" type="search" placeholder="Ne arıyorsun? ör. balata, megane 2012" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;
+  const search=`<div class="withmic"><input id="q" class="huge" type="search" placeholder="Parça ara… ör. balata" value="${esc(S.q)}" data-in="q" autocomplete="off" enterkeyhint="search" aria-label="Malzeme ara">${micBtn("q")}</div>`;
   if(q){
     const words=q.split(" ");
     const hay=p=>norm([p.name,p.brand,p.partNo,p.vehicle,p.category,(p.codes||[]).join(" ")].join(" "));
@@ -648,16 +657,13 @@ function drawWo(){
   const o=wo,st=[...S.staff.values()],keep=!!$("#woPlate");
   openSheet(`${sheetHd(o.id?`<span class="tag">${esc(o.plate||o.no)}</span> iş emri`:"Araç geldi")}
   <label class="f">Plaka <input id="woPlate" class="huge mono" value="${esc(o.plate)}" placeholder="34 ABC 123" style="text-transform:uppercase" data-in="woplate" autocomplete="off"></label>
-  <label class="btn" for="ruhsatCam" role="button" tabindex="0">${IC.cam}Ruhsatı okut · plaka, araç, şasi, motor dolar</label>
   <div id="woHist">${historyHtml()}</div>
   <div class="card stack"><b>Araç</b>
     <div class="stack" style="gap:6px"><label class="f">Marka model <div class="withmic"><input id="woModel" value="${esc(o.model)}" placeholder="Yaz: egea, focus, clio…" data-in="womodel" autocomplete="off" autocapitalize="words">${micBtn("woModel")}</div></label>
     <div id="modelSug" class="suggest"></div></div>
-    <div class="grid2"><label class="f">Model yılı <input id="woYear" inputmode="numeric" maxlength="4" data-in="woyear" value="${esc(o.year)}" placeholder="2018"></label>
+    <div class="grid2" style="grid-template-columns:1fr 1.3fr"><label class="f">Model yılı <input id="woYear" inputmode="numeric" maxlength="4" data-in="woyear" value="${esc(o.year)}" placeholder="2018"></label>
     <label class="f">Kilometre <input id="woKm" inputmode="numeric" value="${kmFmt(o.km)}" placeholder="38.110" data-in="km" autocomplete="off"></label></div>
-    <div class="grid2"><label class="f">Şasi no <input id="woVin" class="mono" value="${esc(o.vin||"")}" placeholder="17 hane" maxlength="17" style="text-transform:uppercase" autocomplete="off"></label>
-    <label class="f">Motor <input id="woEngine" data-in="woengine" value="${esc(o.engine||"")}" placeholder="K9K 1.5 dCi" autocomplete="off"></label></div>
-    ${vinNote(o.vin)}
+    <input type="hidden" id="woVin" value="${esc(o.vin||"")}"><input type="hidden" id="woEngine" value="${esc(o.engine||"")}">
     <div class="chips" role="group" aria-label="Yakıt" id="woFuel">${fuelHtml()}</div>
   </div>
   <div id="woFit">${fitHtml()}</div>
@@ -830,7 +836,7 @@ function vAyar(){
   } else {
     const ps=[...S.products.values()].sort((a,b)=>a.name.localeCompare(b.name,"tr")),sel=S.delSel;
     b=`<div class="row"><button class="btn grow" data-act="prod-new">+ Elle ürün ekle</button>${ps.length?(sel?`<button class="btn" data-act="del-mode">Vazgeç</button>`:`<button class="btn danger" data-act="del-mode">Ürün sil</button>`):""}</div>
-    ${sel?`<div class="notice warn">Silinecek ürünlere dokun, sonra alttaki “Sil” butonuna bas.</div>`:vehFillHtml()}
+    ${sel?`<div class="notice warn">Silinecek ürünlere dokun, sonra alttaki “Sil” butonuna bas.</div>`:""}
     ${ps.length?`<div class="list">${ps.map(p=>sel?delItem(p):prodRow(p)).join("")}</div>`:`<div class="card empty">Ürün yok.</div>`}
     ${sel&&sel.size?`<button class="btn danger big" data-act="del-ask" style="position:sticky;bottom:calc(96px + env(safe-area-inset-bottom,0px))">Seçilenleri sil (${sel.size})</button>`:""}`;
   }
@@ -860,25 +866,23 @@ function prodSheet(id){
 }
 function prodForm(p,opts={}){
   p=p||{};const isNew=!p.id;
-  if(isNew&&opts.code)setTimeout(async()=>{if(!(await aiLookupForForm(null)))webLookupForForm(true);},60);
   const codes=[...(p.codes||[]),...(opts.code&&!(p.codes||[]).includes(opts.code)?[opts.code]:[])];
+  ocrItems=[];ocrTarget="pName";S.ocrAcc=null;
+  const F=(id,label,val,ph,extra="")=>`<label class="f">${label}<div class="withmic"><input id="${id}" value="${esc(val||"")}" placeholder="${ph}" autocomplete="off" ${extra}>${micBtn(id)}</div></label>`;
   openSheet(`${sheetHd(isNew?"Yeni ürün":"Ürünü düzenle")}
-  ${isNew&&opts.code?`<div class="notice info">Bu kod kayıtlı değil: <b class="mono">${esc(opts.code)}</b></div>`:""}
-  <label class="btn pri big" for="ocrCam" role="button" tabindex="0">${IC.cam}Kutuyu tanı · fotoğraf çek</label>
-  <div class="muted" style="font-size:13px;text-align:center;margin-top:-6px">Barkod, marka, parça no ve yazılar okunur; internetten uyumlu araçlar bulunur. Hepsi otomatik yazılır, yanlışsa düzelt.</div>
-  <div id="webOut"><button class="btn sm" type="button" data-act="web-lookup" style="justify-self:center">${IC.globe}Barkod / parça no yazdım, internette ara</button></div><div id="ocrOut"></div>
+  <label class="btn pri big" for="ocrCam" role="button" tabindex="0">${IC.cam}Kutunun yazılarını oku</label>
+  <div id="ocrOut"></div>
   <form class="stack" data-form="prod" data-id="${esc(p.id||"")}">
-    <label class="f">Ürün adı * <div class="withmic"><input id="pName" required value="${esc(p.name)}" placeholder="Ön fren balatası"${!isNew&&p.name?' data-user="1"':""}>${micBtn("pName")}</div></label>
-    <div class="grid2"><label class="f">Marka <input id="pBrand" value="${esc(p.brand)}" placeholder="Bosch, TRW…"${!isNew&&p.brand?' data-user="1"':""}></label><label class="f">Parça no / seri no <input id="pPart" class="mono" value="${esc(p.partNo)}"${!isNew&&p.partNo?' data-user="1"':""}></label></div>
-    <label class="f">Uyumlu araçlar <div class="withmic"><textarea id="pVeh" rows="2" placeholder="Ford Focus II (2004–2011), C-Max"${!isNew&&p.vehicle?' data-user="1"':""}>${esc(p.vehicle)}</textarea>${micBtn("pVeh")}</div></label>
-    <div class="grid2"><label class="f">Birim <select id="pUnit">${UNITS.map(u=>`<option ${unitOf(p)===u?"selected":""}>${u}</option>`).join("")}</select></label>
-    <label class="f">Barkodlar <input id="pCodes" class="mono" value="${esc(codes.join(", "))}"></label></div>
-    <label class="f">Not <div class="withmic"><textarea id="pNotes" rows="2"${!isNew&&p.notes?' data-user="1"':""}>${esc(p.notes)}</textarea>${micBtn("pNotes")}</div></label>
+    ${F("pName","Ürün adı *",p.name,"Ön fren balatası","required")}
+    ${F("pBrand","Marka",p.brand,"Bosch")}
+    ${F("pPart","Parça no",p.partNo,"0 986 494 194",'class="mono"')}
+    ${F("pVeh","Hangi araçlara",p.vehicle,"Megane 3, Fluence")}
+    <label class="f">Birim <select id="pUnit">${UNITS.map(u=>`<option ${unitOf(p)===u?"selected":""}>${u}</option>`).join("")}</select></label>
+    <input type="hidden" id="pCodes" value="${esc(codes.join(", "))}">
+    <input type="hidden" id="pNotes" value="${esc(p.notes||"")}">
     <input type="hidden" id="pCat" value="${esc(p.category||"")}">
-    <div class="muted" style="font-size:13px">Depoda 1 tane kalınca otomatik uyarır.</div>
-    <button class="btn ${isNew?"okb":"pri"} big">${isNew?"Tamam · kaydet":"Kaydet"}</button>
-  </form>
-  ${ai&&!isNew?`<button class="btn sm" type="button" data-act="ai-text">Parça no'dan bilgileri tamamla</button><div id="aiOut" class="muted" style="font-size:14px"></div>`:""}`);
+    <button class="btn ${isNew?"okb":"pri"} big">${isNew?"Kaydet":"Kaydet"}</button>
+  </form>`);
 }
 async function aiFill(useImage){
   const out=$("#aiOut");if(!ai||!out)return;
@@ -1255,7 +1259,12 @@ document.addEventListener("click",async ev=>{
     case "scan-close":closeScanner();break;
     case "torch":toggleTorch();break;
     case "ocr-target":ocrTarget=el.dataset.t;document.querySelectorAll('[data-act="ocr-target"]').forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.t===ocrTarget)));break;
-    case "ocr-word":{const f=document.getElementById(ocrTarget),w=ocrItems[+el.dataset.i];if(f&&w){f.dataset.user="1";f.value=(f.value.trim()+" "+w).trim();el.setAttribute("aria-pressed","true");}if(ocrTarget==="pNotes"||ocrTarget==="pPart"){const d=f&&f.closest("details");if(d)d.open=true;}break;}
+    case "ocr-word":{const row=el.closest(".ocrrow"),pk=row&&row.querySelector(".ocrpick");document.querySelectorAll(".ocrpick").forEach(x=>{if(x!==pk)x.hidden=true;});if(pk)pk.hidden=!pk.hidden;break;}
+    case "ocr-put":{const t=el.dataset.t,f=document.getElementById(t),w=ocrItems[+el.dataset.i];if(!f||!w)break;
+      const sep=t==="pVeh"?", ":" ";f.value=(f.value.trim()?f.value.trim()+sep:"")+w;f.dataset.user="1";
+      const row=el.closest(".ocrrow");row.querySelector(".ocrpick").hidden=true;const b=row.querySelector(".ocrline");b.setAttribute("aria-pressed","true");
+      const lbl=(OCR_T.find(x=>x[0]===t)||[])[1];b.querySelector(".ocrdone").textContent=" → "+lbl;
+      toast(`${lbl}: ${f.value}`);break;}
     case "ocr-clear":{const f=document.getElementById(ocrTarget);if(f)f.value="";document.querySelectorAll('[data-act="ocr-word"]').forEach(b=>b.setAttribute("aria-pressed","false"));break;}
     case "backup":exportBackup();break;
     case "restore-ok":await db._load(S.pendingRestore);S.pendingRestore=null;await persist();closeSheet();S.view="home";render();toast("Yedek yüklendi");break;
@@ -1666,15 +1675,18 @@ async function prepareTranslation(){
 
 /* ---------- Sesle yazma ---------- */
 const SR=plug("SpeechRecognition"),TR=plug("TextRecognition");
-function micBtn(target){return SR?`<button type="button" class="micbtn" data-act="mic" data-t="${target}" aria-label="Sesle yaz">${IC.mic}</button>`:"";}
+function micBtn(target){return `<button type="button" class="micbtn" data-act="mic" data-t="${target}" aria-label="Sesle yaz">${IC.mic}</button>`;}
 let micBusy=false;
 async function startVoice(target,btn){
-  const el=document.getElementById(target);if(!el||!SR||micBusy)return;
+  const el=document.getElementById(target);if(!el||micBusy)return;
+  if(!SR){el.focus();toast("Klavyedeki mikrofon tuşuna basıp konuş");return;}
   micBusy=true;btn&&btn.classList.add("on");
   try{
     const perm=await SR.requestPermissions();
     if(perm&&perm.speechRecognition&&perm.speechRecognition!=="granted"){toast("Mikrofon izni yok. Ayarlar › Uygulamalar › Servis Depo › İzinler › Mikrofon");return;}
-    const r=await SR.start({language:"tr-TR",maxResults:1,popup:true,prompt:"Konuş…",partialResults:false});
+    let r;
+    try{r=await SR.start({language:"tr-TR",maxResults:1,popup:true,prompt:"Konuş…",partialResults:false});}
+    catch(e1){if(/cancel/i.test(String(e1&&(e1.message||e1))))throw e1;toast("Dinliyorum… konuş");r=await SR.start({language:"tr-TR",maxResults:1,popup:false,partialResults:false});}
     let t=(r&&r.matches&&r.matches[0]||"").trim();if(!t)return;
     if(el.id==="woKm"||el.inputMode==="numeric"||el.inputMode==="decimal"){t=t.replace(/[^\d,]/g,"");}
     else if(el.tagName!=="TEXTAREA"&&el.value.trim()==="")t=t.charAt(0).toLocaleUpperCase("tr")+t.slice(1);
@@ -1717,21 +1729,20 @@ async function ruhsatFromFile(file){
 
 /* ---------- Kutudan yazı okuma (telefonun kendi yazı tanıması, internetsiz) ---------- */
 async function ocrFromFile(file){
-  S.decoded=null;
-  S.aiPending=navigator.onLine?aiLookupForForm(file):Promise.resolve(false);
   const out=$("#ocrOut");if(out)out.innerHTML=`<div class="notice info">Yazılar okunuyor…</div>`;
   try{
-    let text="",lines=[];
+    let lines=[];
     if(TR&&FS){
       const r=await FS.writeFile({path:"ocr.jpg",data:await blobToB64(file),directory:"CACHE"});
       try{if(BS){const bc=await BS.readBarcodesFromImage({path:r.uri});(bc&&bc.barcodes||[]).forEach(x=>{const v=x.rawValue||x.displayValue;if(v&&!/^MD:/.test(v))addCode(v);});}}catch(e){console.warn(e);}
       const res=await TR.processImage({path:r.uri});
-      text=res.text||"";
       (res.blocks||[]).forEach(b=>(b.lines||[]).forEach(l=>l.text&&lines.push(l.text)));
-      if(!lines.length)lines=text.split("\n");
-    }else if(window.__ocrStub){text=await window.__ocrStub(file);lines=text.split("\n");}
-    else{if(out)out.innerHTML=`<div class="notice warn">Yazı okuma bu cihazda yok.</div>`;return;}
-    handleOcrText(text,lines);
+      if(!lines.length)lines=(res.text||"").split("\n");
+    }else if(window.__ocrStub){lines=(await window.__ocrStub(file)).split("\n");}
+    else{if(out)out.innerHTML=`<div class="notice warn">Yazı okuma bu cihazda yok. Elle ya da mikrofonla yaz.</div>`;return;}
+    const clean=lines.map(l=>l.replace(/[|_~^`"“”]+/g," ").replace(/\s+/g," ").trim()).filter(l=>l.length>=2&&/[A-Za-zÇĞİÖŞÜçğıöşü0-9]{2}/.test(l));
+    ocrItems=[...new Set([...ocrItems,...clean])].slice(0,50);
+    drawOcr();
   }catch(e){console.warn(e);if(out)out.innerHTML=`<div class="notice warn">Yazılar okunamadı. Daha yakından, ışıkta tekrar çek.</div>`;}
 }
 const PART_BRANDS=BRANDS.filter(b=>!["FORD","RENAULT","FIAT","TOYOTA","VOLKSWAGEN","VW","OPEL","HYUNDAI","KIA","PEUGEOT","CITROEN","HONDA","NISSAN","MERCEDES","BMW","AUDI","SKODA","SEAT","DACIA","OE","SADECE"].includes(b));
@@ -1806,17 +1817,15 @@ function decodedHtml(D){
   if(!rows.length)return "";
   return `<details class="more" open><summary>Numaraların anlamı (${rows.length})</summary><div class="stack" style="gap:4px;font-size:14px">${rows.map(r=>`<div>${r}</div>`).join("")}</div></details>`;
 }
-function drawOcr(brand,part,type){
+const OCR_T=[["pName","Ürün adı"],["pBrand","Marka"],["pPart","Parça no"],["pVeh","Araçlar"]];
+function drawOcr(){
   const out=$("#ocrOut");if(!out)return;
   if(!ocrItems.length){out.innerHTML=`<div class="notice warn">Yazı bulunamadı. Yazılı yüzü çerçeveye al, yaklaş ve tekrar dene.</div>`;return;}
-  const T=[["pName","Ad"],["pBrand","Marka"],["pPart","Parça no"],["pNotes","Not"]];
   out.innerHTML=`<div class="card stack" style="gap:8px">
-    ${brand||part||type?`<div class="notice ok" style="font-size:14px">Kutudan okunan: ${type?`<b>${esc(type.name)}</b> `:""}${brand?`· Marka <b>${esc(brand.length<=4?brand:niceBrand(brand))}</b> `:""}${part?`· Parça no <b>${esc(part)}</b>`:""}. Kontrol et.</div>`:""}
-    ${decodedHtml(S.decoded)}
-    <div style="font-size:14px">Eksik kalanı doldurmak için önce alanı seç, sonra kelimelere dokun:</div>
-    <div class="chips">${T.map(([id,l])=>`<button class="chipbtn" type="button" data-act="ocr-target" data-t="${id}" aria-pressed="${ocrTarget===id}">${l}</button>`).join("")}</div>
-    <div class="chips ocrwords">${ocrItems.map((w,i)=>`<button class="chipbtn" type="button" data-act="ocr-word" data-i="${i}">${esc(w)}</button>`).join("")}</div>
-    <div class="row"><button class="btn sm" type="button" data-act="ocr-clear">Seçili alanı temizle</button><label class="btn sm" for="ocrCam" role="button" tabindex="0">Kutunun başka yüzünü de oku</label></div></div>`;
+    <div class="ocrstep">Kutudaki yazıya dokun, nereye yazılacağını seç</div>
+    <div class="ocrlines">${ocrItems.map((w,i)=>`<div class="ocrrow" data-i="${i}"><button class="ocrline" type="button" data-act="ocr-word" data-i="${i}">${esc(w)}<span class="ocrdone"></span></button>
+      <div class="ocrpick" hidden>${OCR_T.map(([id,l])=>`<button class="chipbtn" type="button" data-act="ocr-put" data-i="${i}" data-t="${id}">${l}</button>`).join("")}</div></div>`).join("")}</div>
+    <label class="btn sm" for="ocrCam" role="button" tabindex="0" style="justify-self:start">${IC.cam}Başka yüzü de oku</label></div>`;
 }
 
 /* ---------- İnternette arayıp parçayı tanıma ---------- */
