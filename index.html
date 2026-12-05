@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tank Takip</title>
+<meta name="theme-color" content="#0e2a2f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tank Takip">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+
+<!-- ============ GİRİŞ ============ -->
+<section id="login" class="login" hidden>
+  <svg class="scene" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b2227"/><stop offset=".55" stop-color="#17464c"/><stop offset=".82" stop-color="#e2834a"/><stop offset="1" stop-color="#ffb36b"/></linearGradient>
+      <linearGradient id="tankG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9eef0"/><stop offset=".45" stop-color="#b9c6ca"/><stop offset="1" stop-color="#6f8186"/></linearGradient>
+      <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18272a"/><stop offset="1" stop-color="#0a1214"/></linearGradient>
+      <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd9a3"/><stop offset="1" stop-color="#ffd9a3" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="1200" height="800" fill="url(#sky)"/>
+    <circle cx="880" cy="560" r="210" fill="url(#sun)"/>
+    <g fill="#0f2f34" opacity=".9">
+      <rect x="60" y="470" width="90" height="140" rx="6"/><rect x="160" y="430" width="120" height="180" rx="6"/>
+      <ellipse cx="220" cy="430" rx="60" ry="10" fill="#1b464c"/>
+      <rect x="300" y="500" width="70" height="110" rx="5"/><rect x="980" y="480" width="110" height="130" rx="6"/>
+      <ellipse cx="1035" cy="480" rx="55" ry="9" fill="#1b464c"/><rect x="1100" y="520" width="60" height="90"/>
+      <rect x="395" y="520" width="8" height="90"/><rect x="380" y="512" width="38" height="8"/>
+    </g>
+    <rect y="600" width="1200" height="200" fill="url(#road)"/>
+    <g fill="#ffb36b" opacity=".55"><rect x="0" y="690" width="90" height="6"/><rect x="170" y="690" width="90" height="6"/><rect x="340" y="690" width="90" height="6"/><rect x="510" y="690" width="90" height="6"/><rect x="680" y="690" width="90" height="6"/><rect x="850" y="690" width="90" height="6"/><rect x="1020" y="690" width="90" height="6"/></g>
+    <g transform="translate(250 470)">
+      <ellipse cx="330" cy="182" rx="360" ry="14" fill="#000" opacity=".35"/>
+      <rect x="20" y="138" width="520" height="16" rx="4" fill="#20292b"/>
+      <rect x="40" y="20" width="470" height="120" rx="60" fill="url(#tankG)"/>
+      <rect x="40" y="20" width="470" height="120" rx="60" fill="none" stroke="#56686d" stroke-width="3"/>
+      <g stroke="#7d8f94" stroke-width="3"><line x1="160" y1="24" x2="160" y2="136"/><line x1="275" y1="22" x2="275" y2="138"/><line x1="390" y1="24" x2="390" y2="136"/></g>
+      <rect x="250" y="6" width="50" height="16" rx="3" fill="#56686d"/>
+      <rect x="235" y="62" width="80" height="36" rx="3" fill="#ff6a1f" stroke="#1a0b03" stroke-width="3"/>
+      <text x="275" y="88" font-family="Barlow Condensed,sans-serif" font-weight="800" font-size="22" text-anchor="middle" fill="#1a0b03">TANK</text>
+      <path d="M548 70h70l38 46v40h-108z" fill="#ff6a1f"/><path d="M560 80h52l26 32h-78z" fill="#1d3f45"/>
+      <rect x="540" y="138" width="120" height="16" rx="4" fill="#20292b"/>
+      <g fill="#111"><circle cx="110" cy="160" r="26"/><circle cx="170" cy="160" r="26"/><circle cx="430" cy="160" r="26"/><circle cx="490" cy="160" r="26"/><circle cx="610" cy="160" r="26"/></g>
+      <g fill="#7d8f94"><circle cx="110" cy="160" r="10"/><circle cx="170" cy="160" r="10"/><circle cx="430" cy="160" r="10"/><circle cx="490" cy="160" r="10"/><circle cx="610" cy="160" r="10"/></g>
+      <rect x="648" y="112" width="10" height="10" fill="#ffe3a8"/>
+    </g>
+  </svg>
+  <form class="loginCard" id="loginForm" autocomplete="on">
+    <div class="brand"><img src="icon.svg" alt="" width="44" height="44"><div><h1>Tank Takip</h1><p>Tanker ve çekici takip sistemi</p></div></div>
+    <label for="lgU">Kullanıcı adı</label>
+    <input id="lgU" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="lgP">Şifre</label>
+    <div class="pw"><input id="lgP" name="password" type="password" autocomplete="current-password" required><button type="button" class="eye" id="lgEye" aria-label="Şifreyi göster">👁</button></div>
+    <button class="pri big" id="lgBtn" type="submit">Giriş yap</button>
+    <p class="err" id="lgErr" hidden></p>
+    <p class="mute small">Hesabınızı yönetici açar. Şifrenizi unuttuysanız yöneticinize başvurun.</p>
+  </form>
+</section>
+
+<!-- ============ UYGULAMA ============ -->
+<div id="app" hidden>
+<header class="top">
+  <div class="topIn">
+    <div class="brand"><img src="icon.svg" alt="" width="36" height="36"><div><h1>Tank Takip</h1><p id="company"></p></div></div>
+    <div class="stats" id="stats"></div>
+    <button class="ghost" id="meBtn" title="Hesabım"><span id="meName"></span> ▾</button>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <a href="#hareket" data-v="hareket"><svg viewBox="0 0 24 24"><path d="M3 12h13M12 6l6 6-6 6"/></svg><span>Hareket</span></a>
+  <a href="#araclar" data-v="araclar"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="9" rx="4"/><path d="M17 10h3l2 3v3h-5M7 19a1.5 1.5 0 1 0 0-.1M18 19a1.5 1.5 0 1 0 0-.1"/></svg><span>Araçlar</span></a>
+  <a href="#uyarilar" data-v="uyarilar"><svg viewBox="0 0 24 24"><path d="M12 3l9 16H3zM12 10v4M12 17v.5"/></svg><span>Uyarılar</span><b class="n" id="alertN" hidden></b></a>
+  <a href="#rapor" data-v="rapor"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Rapor</span></a>
+  <a href="#ayarlar" data-v="ayarlar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Ayarlar</span></a>
+</nav>
+<div class="note" id="sysNote" hidden></div>
+
+<main>
+<!-- HAREKET -->
+<section class="view" id="v-hareket">
+ <div class="grid2">
+  <div class="card">
+   <div class="seg"><button id="mMove" aria-pressed="true">Araç taşı</button><button id="mWash" aria-pressed="false">Yıkama fişi</button></div>
+   <label for="ser">Seri numarası</label>
+   <div class="serRow">
+     <div class="acw"><input id="ser" autocomplete="off" placeholder="Yazın, okutun veya QR tarayın" autocapitalize="characters" spellcheck="false"><ul class="acl" id="serL" hidden></ul></div>
+     <button class="scanB" id="qrB" title="QR kodu kamerayla tara">QR</button>
+     <label class="scanB" for="scanF" title="Fotoğraftan numara oku">📷</label>
+   </div>
+   <input type="file" id="scanF" accept="image/*" capture="environment" hidden>
+   <div id="cur" class="cur mute"></div>
+   <div id="fMove">
+    <label>Nereye gitti?</label><div id="locChips"></div>
+    <label>Durumu</label><div class="chips" id="stChips"></div>
+    <label for="mNote">Not (isteğe bağlı)</label><input id="mNote" placeholder="İrsaliye no, şoför adı…">
+    <label>Fotoğraf (isteğe bağlı)</label>
+    <label class="thumbBtn" for="mFile" id="mThumb"><span>📷 Teslim / araç fotoğrafı</span></label>
+    <input type="file" id="mFile" accept="image/*" capture="environment" hidden>
+    <div class="act"><button class="pri" id="mSave">Hareketi kaydet</button></div>
+   </div>
+   <div id="fWash" hidden>
+    <label>Fiş fotoğrafı</label>
+    <label class="thumbBtn" for="wFile" id="wThumb"><span>📷 Fişi çek — tarih ve yer otomatik okunur</span></label>
+    <input type="file" id="wFile" accept="image/*" capture="environment" hidden>
+    <p id="wRead" class="readNote" hidden></p>
+    <label for="wDate">Fiş tarihi</label><input type="date" id="wDate">
+    <label for="wPlace">Yıkama noktası</label><select id="wPlace"></select>
+    <input id="wPlaceO" placeholder="Yıkama yerinin adı" hidden class="mt8">
+    <div class="act"><button class="pri" id="wSave">Fişi kaydet</button></div>
+    <p class="mute small" id="wRule"></p>
+   </div>
+  </div>
+  <div>
+   <div class="card">
+    <h2>Kullanıma hazır</h2>
+    <p class="mute small sub">Fişi geçerli, boş veya temiz, müşteride olmayan tankerler.</p>
+    <div id="ready"></div>
+   </div>
+   <div class="card">
+    <h2>Depolar ve müşteriler</h2>
+    <div id="board"></div>
+   </div>
+   <div class="card">
+    <h2>Son hareketler</h2>
+    <div id="recent"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- ARAÇLAR -->
+<section class="view" id="v-araclar" hidden>
+ <div class="card">
+  <div class="tools">
+   <input id="q" type="search" placeholder="Seri no ara">
+   <select id="fType"><option value="">Tümü</option><option>Tanker</option><option>Çekici</option></select>
+   <select id="fLoc"></select>
+   <select id="fState"><option value="">Her durum</option><option>Dolu</option><option>Boş</option><option>Kirli</option><option>Temiz</option></select>
+  </div>
+  <div class="tools">
+   <button class="pri" id="addT">+ Araç ekle</button>
+   <button id="impB">Excel'den aktar</button>
+   <button id="expB">Excel indir</button>
+   <button id="lblB">QR etiket bas</button>
+  </div>
+  <p class="mute small" id="tCount"></p>
+  <div class="list" id="tList"></div>
+ </div>
+</section>
+
+<!-- UYARILAR -->
+<section class="view" id="v-uyarilar" hidden>
+ <div class="card">
+  <h2>Uyarılar</h2>
+  <p class="mute sub" id="aRule"></p>
+  <div class="list" id="aList"></div>
+ </div>
+</section>
+
+<!-- RAPOR -->
+<section class="view" id="v-rapor" hidden>
+ <div class="card">
+  <h2>Sisteme sor</h2>
+  <p class="mute small sub">Doğrudan kayıtlara bakıp anında cevaplar.</p>
+  <div class="ask"><input id="askQ" placeholder="Örn. hazır tankerler, TNK-001, Akdeniz teslimat bu ay"><button class="pri" id="askB">Sor</button></div>
+  <div class="chips mt8" id="askC"></div>
+  <div class="ans" id="askA" hidden></div>
+ </div>
+ <div class="card">
+  <div class="rowBetween"><h2>Özet</h2><select id="rPer" style="width:auto"><option value="7">Son 7 gün</option><option value="30" selected>Son 30 gün</option><option value="90">Son 90 gün</option><option value="365">Son 1 yıl</option></select></div>
+  <div class="kpis" id="kpis"></div>
+  <h3>Günlük hareket</h3>
+  <div class="spark" id="spark"></div>
+  <div class="grid2 mt16">
+   <div><h3>Müşterilere teslimat</h3><div class="bars" id="bCust"></div></div>
+   <div><h3>Yıkama noktaları</h3><div class="bars" id="bWash"></div></div>
+  </div>
+  <div class="grid2">
+   <div><h3>En çok çalışan araçlar</h3><div class="bars" id="bVeh"></div></div>
+   <div><h3>Personel hareketleri</h3><div class="bars" id="bUser"></div></div>
+  </div>
+  <h3>Uzun süredir yerinden kıpırdamayanlar</h3>
+  <p class="mute small sub">Müşteri dışındaki bir yerde 14 günden uzun bekleyen araçlar.</p>
+  <div class="list" id="idle"></div>
+ </div>
+</section>
+
+<!-- AYARLAR -->
+<section class="view" id="v-ayarlar" hidden>
+ <div class="grid2">
+  <div>
+   <div class="card">
+    <h2 id="lfT">Lokasyon ekle</h2>
+    <label for="lName">Ad (firma, depo veya yıkama yeri)</label><input id="lName" placeholder="Örn. Akdeniz Kimya">
+    <label for="lType">Türü</label><select id="lType"><option value="musteri">Müşteri</option><option value="depo">Depo</option><option value="yikama">Yıkama noktası</option></select>
+    <div class="act"><button class="pri" id="lSave">Kaydet</button><button id="lCancel" hidden>Vazgeç</button></div>
+   </div>
+   <div class="card" id="rulesCard">
+    <h2>Kurallar</h2>
+    <label for="cCompany">Firma adı (etiketlerde görünür)</label><input id="cCompany">
+    <label for="cWash">Yıkama fişi kaç gün geçerli?</label><input type="number" id="cWash" min="1" max="30" inputmode="numeric">
+    <label for="cCust">Müşteride kaç günden fazla kalırsa uyar?</label><input type="number" id="cCust" min="1" max="90" inputmode="numeric">
+    <div class="act"><button class="pri" id="cSave">Kuralları kaydet</button></div>
+    <p class="mute small" id="rulesNote"></p>
+   </div>
+   <div class="card">
+    <h2>Hesabım</h2>
+    <p id="meInfo" class="mute"></p>
+    <label for="pw1">Yeni şifre</label><input id="pw1" type="password" autocomplete="new-password">
+    <label for="pw2">Yeni şifre (tekrar)</label><input id="pw2" type="password" autocomplete="new-password">
+    <div class="act"><button class="pri" id="pwSave">Şifremi değiştir</button><button id="logout">Çıkış yap</button></div>
+   </div>
+  </div>
+  <div>
+   <div class="card"><h2>Lokasyonlar</h2><div id="lList"></div></div>
+   <div class="card" id="usersCard" hidden>
+    <h2>Kullanıcılar</h2>
+    <div class="list" id="uList"></div>
+    <h3 class="mt16">Yeni kullanıcı</h3>
+    <label for="nuName">Ad soyad</label><input id="nuName">
+    <label for="nuUser">Kullanıcı adı</label><input id="nuUser" autocapitalize="none" spellcheck="false" placeholder="ör. ahmet.k">
+    <label for="nuPass">Şifre (en az 6 karakter)</label><input id="nuPass" autocomplete="new-password">
+    <label for="nuRole">Yetki</label><select id="nuRole"><option value="user">Personel</option><option value="admin">Yönetici</option></select>
+    <div class="act"><button class="pri" id="nuSave">Kullanıcı oluştur</button></div>
+   </div>
+  </div>
+ </div>
+</section>
+</main>
+</div>
+
+<div class="ov" id="ov" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" hidden></div>
+<div id="labels" class="labels" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

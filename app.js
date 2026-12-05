@@ -1,0 +1,720 @@
+'use strict';
+(() => {
+/* ================= ayarlar ================= */
+const SB_URL = 'https://szxvlrcqgaiufsrutuko.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN6eHZscmNxZ2FpdWZzcnV0dWtvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0MzY1NDMsImV4cCI6MjExMjAxMjU0M30.tM_Pg_OulaHuhXw1kvi0JMgVBz3IINtoZaydPSKmLAA';
+const DOMAIN = 'tanktakip.app';
+const BUCKET = 'fotograflar';
+const LIB = {
+  tess: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+  jsqr: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
+  qrgen: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',
+  xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+};
+const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+/* ================= yardımcılar ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TYPES = { musteri: 'Müşteri', depo: 'Depo', yikama: 'Yıkama noktası' };
+const STATES = ['Dolu', 'Boş', 'Kirli', 'Temiz'];
+const S = { locs: [], tanks: [], acts: [], users: [], set: { wash_days: 3, cust_days: 7, company: '' } };
+let ME = null, LIMIT = 3, CUST = 7;
+let mode = 'move', selTank = null, selLoc = null, selState = '', washFile = null, movePhoto = null, editLoc = null;
+
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const todayStr = () => ymd(new Date());
+const dayNum = s => { const [y, m, d] = String(s).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+const fmtD = s => { if (!s) return ''; const [y, m, d] = String(s).split('-'); return d + '.' + m + '.' + y; };
+const fmtT = ms => new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const ms = x => x ? Date.parse(x) : 0;
+const iso = m => new Date(m).toISOString();
+const up = s => String(s || '').trim().toLocaleUpperCase('tr');
+const norm = s => up(s).replace(/[^A-Z0-9ÇĞİÖŞÜ]/g, '');
+const locBy = id => S.locs.find(l => l.id === id);
+const locName = id => locBy(id)?.name || 'Konum yok';
+const tankBy = id => S.tanks.find(t => t.id === id);
+const sortLocs = () => [...S.locs].sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name, 'tr'));
+const days = t => Math.floor((Date.now() - (t.locSince || t.updatedAt || Date.now())) / 864e5);
+const since = t => { const d = days(t); return d < 1 ? 'bugünden beri' : d + ' gündür'; };
+const isAdmin = () => ME?.role === 'admin';
+
+function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => e.hidden = true, 3500); }
+function sys(t) { const e = $('#sysNote'); e.textContent = t || ''; e.hidden = !t; }
+const q = async p => { const { data, error } = await p; if (error) throw error; return data; };
+const libs = {};
+function load(url) {
+  return libs[url] ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = res; s.onerror = () => { delete libs[url]; rej(new Error('Kütüphane yüklenemedi, internet bağlantısını kontrol edin.')); }; document.head.append(s); });
+}
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let p = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
+  return p[n];
+}
+
+/* ================= kurallar ================= */
+function wash(t) {
+  if (t.type !== 'Tanker') return null;
+  const atC = locBy(t.locationId)?.type === 'musteri', w = t.lastWash;
+  if (t.lastDeliveryAt && (!w || (w.at || 0) < t.lastDeliveryAt))
+    return atC ? { c: 'mute', t: 'Müşteride' } : { c: 'bad', t: 'Teslimattan sonra yıkanmadı', a: 1 };
+  if (!w) return { c: 'mute', t: 'Fiş kaydı yok' };
+  const age = dayNum(todayStr()) - dayNum(w.date);
+  if (atC) return { c: 'mute', t: 'Fiş ' + fmtD(w.date) };
+  if (age > LIMIT) return { c: 'bad', t: `Fiş süresi geçti · ${age} gün`, a: 1 };
+  if (age === LIMIT) return { c: 'warn', t: 'Fişin son günü', a: 1 };
+  if (age === LIMIT - 1) return { c: 'warn', t: 'Fiş yarın son gün' };
+  return { c: 'ok', t: 'Fiş geçerli · ' + (age <= 0 ? 'bugün' : age + ' gün') };
+}
+function dwell(t) { if (locBy(t.locationId)?.type !== 'musteri') return null; const d = days(t); return d > CUST ? { c: 'warn', t: `Müşteride ${d} gündür`, a: 1 } : null; }
+const probs = t => [wash(t), dwell(t)].filter(x => x && x.a);
+const ready = t => { if (t.type !== 'Tanker' || locBy(t.locationId)?.type === 'musteri' || t.state === 'Dolu' || t.state === 'Kirli') return false; const w = wash(t); return w && (w.c === 'ok' || (w.c === 'warn' && !w.a)); };
+const hitchTxt = t => { const h = t.hitch && tankBy(t.hitch); return h ? '🔗 ' + h.serial : ''; };
+const badge = w => w ? `<span class="badge b-${w.c}">${esc(w.t)}</span>` : '';
+
+/* ================= veri ================= */
+const mv = v => ({ id: v.id, serial: v.serial, type: v.type, locationId: v.location_id || '', state: v.state || '', locSince: ms(v.loc_since), lastDeliveryAt: ms(v.last_delivery_at),
+  lastWash: v.last_wash_date ? { date: v.last_wash_date, place: v.last_wash_place || '', photo: v.last_wash_photo || '', at: ms(v.last_wash_at) } : null,
+  hitch: v.hitch_id || '', updatedAt: ms(v.updated_at), note: v.note || '' });
+const ma = a => ({ id: a.id, kind: a.kind, tankId: a.vehicle_id, serial: a.serial, from: a.from_id || '', fromName: a.from_name, to: a.to_id || '', toName: a.to_name, state: a.state, note: a.note,
+  photo: a.photo || '', date: a.wash_date || '', place: a.wash_place || '', other: a.other_serial || '', prev: a.prev || null, at: ms(a.at), by: a.by, byName: a.by_name || '' });
+
+const loaders = {
+  locations: async () => { S.locs = (await q(sb.from('locations').select('*'))).map(l => ({ id: l.id, name: l.name, type: l.type })); },
+  vehicles: async () => { S.tanks = (await q(sb.from('vehicles').select('*'))).map(mv); },
+  acts: async () => { S.acts = (await q(sb.from('acts').select('*').order('at', { ascending: false }).limit(2000))).map(ma); },
+  settings: async () => { const s = await q(sb.from('settings').select('*').eq('id', 1).maybeSingle()); if (s) S.set = s; LIMIT = +S.set.wash_days || 3; CUST = +S.set.cust_days || 7; },
+  profiles: async () => { S.users = await q(sb.from('profiles').select('*').order('username')); },
+};
+async function reload(...names) {
+  try { await Promise.all(names.map(n => loaders[n]())); sys(''); render(); }
+  catch (e) { console.error(e); sys('Veriler yüklenemedi: ' + (e.message || 'bağlantı hatası') + '. İnternetinizi kontrol edin.'); }
+}
+const pend = new Set(); let pendT = 0;
+function soon(n) { pend.add(n); clearTimeout(pendT); pendT = setTimeout(() => { const a = [...pend]; pend.clear(); reload(...a); }, 250); }
+let channel = null;
+function subscribe() {
+  channel?.unsubscribe();
+  channel = sb.channel('tt-db');
+  for (const t of ['vehicles', 'acts', 'locations', 'settings']) channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => soon(t));
+  channel.subscribe();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ME) reload('vehicles', 'acts', 'locations', 'settings'); });
+
+/* ================= fotoğraf ================= */
+async function shrink(f, max = 1600, qual = .82) {
+  try {
+    const b = await createImageBitmap(f); const s = Math.min(1, max / Math.max(b.width, b.height));
+    const c = document.createElement('canvas'); c.width = Math.round(b.width * s); c.height = Math.round(b.height * s);
+    c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(x => r(x || f), 'image/jpeg', qual));
+  } catch (e) { return f; }
+}
+async function uploadPhoto(file, folder) {
+  const blob = await shrink(file);
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  await q(sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' }));
+  return path;
+}
+const urlCache = {};
+async function photoUrl(path) {
+  const c = urlCache[path]; if (c && c.exp > Date.now()) return c.u;
+  const d = await q(sb.storage.from(BUCKET).createSignedUrl(path, 3600));
+  urlCache[path] = { u: d.signedUrl, exp: Date.now() + 3300e3 }; return d.signedUrl;
+}
+function hydrate(root = document) { root.querySelectorAll('img[data-photo]:not([src])').forEach(async i => { try { i.src = await photoUrl(i.dataset.photo); } catch (e) { i.alt = 'Fotoğraf açılamadı'; } }); }
+function thumb(el, f, empty) { if (f) { el.innerHTML = ''; const i = document.createElement('img'); i.src = URL.createObjectURL(f); el.append(i); } else el.innerHTML = '<span>' + empty + '</span>'; }
+
+/* ================= görünümler ================= */
+const VIEWS = ['hareket', 'araclar', 'uyarilar', 'rapor', 'ayarlar'];
+function route() {
+  const v = (location.hash || '#hareket').slice(1), ok = VIEWS.includes(v) ? v : 'hareket';
+  document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'v-' + ok);
+  document.querySelectorAll('#tabs a').forEach(a => a.dataset.v === ok ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+}
+addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+
+function render() {
+  if (!ME) return;
+  const tk = S.tanks.filter(t => t.type === 'Tanker').length, ck = S.tanks.length - tk;
+  const alerts = S.tanks.map(t => [t, probs(t)]).filter(x => x[1].length);
+  $('#stats').innerHTML = `<span><b>${tk}</b>tanker</span><span><b>${ck}</b>çekici</span><span><b>${S.tanks.filter(ready).length}</b>hazır</span><span class="${alerts.length ? 'bad' : ''}"><b>${alerts.length}</b>uyarı</span>`;
+  const n = $('#alertN'); n.textContent = alerts.length; n.hidden = !alerts.length;
+  $('#company').textContent = S.set.company || 'Tanker ve çekici takip';
+  $('#wRule').textContent = `Fiş tarihinden itibaren ${LIMIT} gün geçerse tanker Uyarılar'a düşer.`;
+  $('#aRule').textContent = `Fişi ${LIMIT} günü geçen veya son gününde olan, teslimattan dönüp yıkanmayan tankerler ve müşteride ${CUST} günden uzun kalan araçlar.`;
+  renderCur(); renderLocChips(); renderReady(); renderBoard(); renderRecent(); renderTanks(); renderAlerts(alerts); renderReport(); renderLocs(); renderPlaces(); renderSettings(); renderUsers();
+}
+
+function renderCur() {
+  const c = $('#cur');
+  if (selTank) selTank = tankBy(selTank.id) || null;
+  if (!selTank) { c.className = 'cur mute'; c.textContent = 'Araç seçilmedi. Seri numarasını yazın, 📷 ile fotoğrafını çekin veya QR etiketini tarayın.'; return; }
+  const w = wash(selTank); c.className = 'cur';
+  c.innerHTML = `<span class="plate">${esc(selTank.serial)}</span> <span class="mute">${esc(selTank.type)}</span>
+    <div class="mt8">Şu an: <b>${esc(locName(selTank.locationId))}</b>${selTank.state ? ' · ' + esc(selTank.state) : ''} <span class="mute">${since(selTank)}</span></div>
+    ${hitchTxt(selTank) ? '<div>' + esc(hitchTxt(selTank)) + ' <span class="mute">birlikte taşınır</span></div>' : ''}${w ? '<div class="mt8">' + badge(w) + '</div>' : ''}`;
+}
+function renderLocChips() {
+  const box = $('#locChips');
+  if (!S.locs.length) { box.innerHTML = '<div class="empty">Önce Ayarlar sekmesinden firma, depo ve yıkama noktalarını ekleyin.</div>'; return; }
+  let h = '';
+  for (const k of ['musteri', 'depo', 'yikama']) {
+    const ls = sortLocs().filter(l => l.type === k); if (!ls.length) continue;
+    h += `<div class="grp">${TYPES[k]}</div><div class="chips">` + ls.map(l => `<button data-loc="${esc(l.id)}" aria-pressed="${l.id === selLoc}" ${selTank && selTank.locationId === l.id ? 'disabled title="Zaten burada"' : ''}>${esc(l.name)}</button>`).join('') + '</div>';
+  }
+  box.innerHTML = h;
+}
+$('#locChips').addEventListener('click', e => { const b = e.target.closest('[data-loc]'); if (!b) return; selLoc = b.dataset.loc; const l = locBy(selLoc); if (l && !selState && l.type === 'musteri') selState = 'Dolu'; renderLocChips(); renderStates(); });
+function renderStates() { $('#stChips').innerHTML = STATES.map(s => `<button data-st="${s}" aria-pressed="${s === selState}">${s}</button>`).join(''); }
+$('#stChips').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; selState = selState === b.dataset.st ? '' : b.dataset.st; renderStates(); });
+
+function renderReady() {
+  const rs = S.tanks.filter(ready), box = $('#ready');
+  if (!rs.length) { box.innerHTML = '<div class="empty">Şu an kullanıma hazır tanker yok.</div>'; return; }
+  const g = {}; rs.forEach(t => (g[t.locationId] ||= []).push(t));
+  box.innerHTML = Object.entries(g).map(([lid, ts]) => `<div class="loc ready"><h4><span>${esc(locName(lid))}</span><span style="color:var(--ok)">${ts.length} hazır</span></h4><div class="ts">${ts.sort((a, b) => a.serial.localeCompare(b.serial, 'tr')).map(t => `<button data-open="${esc(t.id)}">${esc(t.serial)}</button>`).join('')}</div></div>`).join('');
+}
+function renderBoard() {
+  const box = $('#board');
+  if (!S.locs.length) { box.innerHTML = '<div class="empty">Henüz lokasyon yok.</div>'; return; }
+  const none = S.tanks.filter(t => !locBy(t.locationId));
+  const blocks = sortLocs().map(l => [l.name, TYPES[l.type], S.tanks.filter(t => t.locationId === l.id)]);
+  if (none.length) blocks.push(['Konumu belirsiz', '', none]);
+  box.innerHTML = blocks.map(([n, ty, ts]) => `<div class="loc"><h4><span>${esc(n)} <span class="mute small" style="font-weight:500">${esc(ty)}</span></span><span>${ts.length}</span></h4>${ts.length ? '<div class="ts">' + ts.sort((a, b) => a.serial.localeCompare(b.serial, 'tr')).map(t => { const p = probs(t).length; return `<button data-open="${esc(t.id)}" title="${esc(since(t))}" style="${p ? 'border-color:var(--bad);color:var(--bad)' : ''}">${esc(t.serial)}</button>`; }).join('') + '</div>' : ''}</div>`).join('');
+}
+function actLine(a) {
+  const who = a.byName ? ' · ' + esc(a.byName) : '';
+  const ph = a.photo ? ` · <a href="#" data-ph="${esc(a.photo)}">foto</a>` : '';
+  const ws = a.prev?.withSerial ? ' · 🔗 ' + esc(a.prev.withSerial) : '';
+  if (a.kind === 'move') return `<time>${fmtT(a.at)}</time><b>${esc(a.serial)}</b> ${esc(a.fromName || '—')} → <b>${esc(a.toName)}</b>${a.state ? ' · ' + esc(a.state) : ''}${a.note ? ' · ' + esc(a.note) : ''}${ws}${ph}<span class="mute">${who}</span>`;
+  if (a.kind === 'wash') return `<time>${fmtT(a.at)}</time><b>${esc(a.serial)}</b> yıkandı · fiş ${fmtD(a.date)}${a.place ? ' · ' + esc(a.place) : ''}${a.photo ? ` · <a href="#" data-ph="${esc(a.photo)}">fiş</a>` : ''}<span class="mute">${who}</span>`;
+  if (a.kind === 'hitch') return `<time>${fmtT(a.at)}</time><b>${esc(a.serial)}</b> 🔗 <b>${esc(a.other)}</b> bağlandı<span class="mute">${who}</span>`;
+  if (a.kind === 'unhitch') return `<time>${fmtT(a.at)}</time><b>${esc(a.serial)}</b> ile <b>${esc(a.other)}</b> ayrıldı<span class="mute">${who}</span>`;
+  return `<time>${fmtT(a.at)}</time><b>${esc(a.serial)}</b> kaydedildi<span class="mute">${who}</span>`;
+}
+function renderRecent() {
+  const as = S.acts.slice(0, 15);
+  const undoOk = a => a.kind === 'move' && a.by === ME.id && Date.now() - a.at < 14 * 6e4 && tankBy(a.tankId)?.locationId === a.to && S.acts.find(x => x.tankId === a.tankId) === a;
+  $('#recent').innerHTML = as.length ? '<div class="feed">' + as.map(a => `<div>${actLine(a)}${undoOk(a) ? ` <button class="undo" data-undo="${esc(a.id)}">Geri al</button>` : ''}</div>`).join('') + '</div>' : '<div class="empty">Henüz hareket yok.</div>';
+}
+function tankItem(t, right) {
+  return `<button class="item" data-open="${esc(t.id)}"><span><span class="plate" style="font-size:18px">${esc(t.serial)}</span> <span class="mute">${esc(t.type)}</span></span><span>${right ?? badge(wash(t))}</span><span class="sub2">${esc(locName(t.locationId))}${t.state ? ' · ' + esc(t.state) : ''} · ${since(t)}${hitchTxt(t) ? ' · ' + esc(hitchTxt(t)) : ''}</span></button>`;
+}
+function filtered() {
+  const qq = up($('#q').value), nq = norm(qq), ft = $('#fType').value, fl = $('#fLoc').value, fs = $('#fState').value;
+  return S.tanks.filter(t => (!qq || up(t.serial).includes(qq) || (nq && norm(t.serial).includes(nq))) && (!ft || t.type === ft) && (!fl || t.locationId === fl) && (!fs || t.state === fs)).sort((a, b) => a.serial.localeCompare(b.serial, 'tr'));
+}
+function renderTanks() {
+  const cur = $('#fLoc').value;
+  $('#fLoc').innerHTML = '<option value="">Tüm lokasyonlar</option>' + sortLocs().map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+  $('#fLoc').value = locBy(cur) ? cur : '';
+  const ts = filtered();
+  $('#tCount').textContent = `${ts.length} araç gösteriliyor`;
+  $('#tList').innerHTML = ts.length ? ts.map(t => tankItem(t)).join('') : `<div class="empty">${S.tanks.length ? 'Aramaya uyan kayıt yok.' : 'Henüz araç yok. “+ Araç ekle” ile ya da Excel listenizi aktararak başlayın.'}</div>`;
+}
+['q', 'fType', 'fLoc', 'fState'].forEach(i => $('#' + i).addEventListener('input', renderTanks));
+function renderAlerts(al) {
+  const sc = ws => ws.some(w => w.c === 'bad') ? 0 : 1; al.sort((a, b) => sc(a[1]) - sc(b[1]));
+  $('#aList').innerHTML = al.length ? al.map(([t, ws]) => tankItem(t, ws.map(badge).join(' '))).join('') : '<div class="empty">Uyarı yok. Her şey yolunda. ✅</div>';
+}
+function bars(el, m) {
+  const e = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 10), mx = Math.max(1, ...e.map(x => x[1]));
+  el.innerHTML = e.length ? e.map(([k, v]) => `<div class="bar"><span title="${esc(k)}">${esc(k)}</span><i style="width:${Math.max(3, v / mx * 100)}%"></i><span>${v}</span></div>`).join('') : '<div class="mute">Kayıt yok.</div>';
+}
+function renderReport() {
+  const per = +$('#rPer').value || 30, from = Date.now() - per * 864e5, as = S.acts.filter(a => a.at >= from);
+  const mvs = as.filter(a => a.kind === 'move'), dl = mvs.filter(a => locBy(a.to)?.type === 'musteri'), ws = as.filter(a => a.kind === 'wash');
+  $('#kpis').innerHTML = [[dl.length, 'teslimat'], [ws.length, 'yıkama'], [mvs.length, 'hareket'], [new Set(mvs.map(a => a.tankId)).size, 'aktif araç'], [S.tanks.filter(ready).length, 'hazır tanker']].map(([n, l]) => `<div class="kpi"><b>${n}</b>${l}</div>`).join('');
+  const nd = Math.min(per, 60), cnt = Array(nd).fill(0), t0 = dayNum(todayStr());
+  mvs.forEach(a => { const i = nd - 1 - (t0 - dayNum(ymd(new Date(a.at)))); if (i >= 0 && i < nd) cnt[i]++; });
+  const mx = Math.max(1, ...cnt);
+  $('#spark').innerHTML = cnt.map((c, i) => `<i style="height:${c / mx * 100}%" title="${fmtD(ymd(new Date(Date.now() - (nd - 1 - i) * 864e5)))}: ${c}"></i>`).join('');
+  const mc = {}, mw = {}, mvh = {}, mu = {};
+  dl.forEach(a => { const k = a.toName || locName(a.to); mc[k] = (mc[k] || 0) + 1; });
+  ws.forEach(a => { const k = a.place || 'Belirtilmemiş'; mw[k] = (mw[k] || 0) + 1; });
+  mvs.forEach(a => { mvh[a.serial] = (mvh[a.serial] || 0) + 1; });
+  as.forEach(a => { const k = a.byName || '—'; mu[k] = (mu[k] || 0) + 1; });
+  bars($('#bCust'), mc); bars($('#bWash'), mw); bars($('#bVeh'), mvh); bars($('#bUser'), mu);
+  const id = S.tanks.filter(t => locBy(t.locationId)?.type !== 'musteri' && days(t) > 14).sort((a, b) => days(b) - days(a));
+  $('#idle').innerHTML = id.length ? id.map(t => tankItem(t, `<span class="badge b-mute">${days(t)} gün</span>`)).join('') : '<div class="empty">Bekleyen araç yok.</div>';
+}
+$('#rPer').addEventListener('change', renderReport);
+function renderLocs() {
+  const box = $('#lList');
+  if (!S.locs.length) { box.innerHTML = '<div class="empty">Firmaları, depoları ve yıkama noktalarını soldan ekleyin.</div>'; return; }
+  box.innerHTML = ['musteri', 'depo', 'yikama'].map(k => {
+    const ls = sortLocs().filter(l => l.type === k); if (!ls.length) return '';
+    return `<h3>${TYPES[k]}</h3>` + ls.map(l => { const n = S.tanks.filter(t => t.locationId === l.id).length;
+      return `<div class="loc"><h4><span>${esc(l.name)}</span><span class="mute">${n} araç</span></h4><div class="act" style="margin-top:8px"><button data-ledit="${esc(l.id)}">Düzenle</button>${isAdmin() ? `<button data-ldel="${esc(l.id)}" ${n ? 'disabled title="İçinde araç varken silinemez"' : ''}>Sil</button>` : ''}</div></div>`; }).join('');
+  }).join('');
+}
+function renderPlaces() {
+  const cur = $('#wPlace').value, ys = sortLocs().filter(l => l.type === 'yikama');
+  $('#wPlace').innerHTML = '<option value="">Seçin</option>' + ys.map(l => `<option>${esc(l.name)}</option>`).join('') + '<option value="Diğer">Diğer</option>';
+  $('#wPlace').value = cur;
+}
+function renderSettings() {
+  const a = isAdmin();
+  if (document.activeElement?.closest?.('#rulesCard') == null) { $('#cWash').value = LIMIT; $('#cCust').value = CUST; $('#cCompany').value = S.set.company || ''; }
+  ['cWash', 'cCust', 'cCompany', 'cSave'].forEach(i => $('#' + i).disabled = !a);
+  $('#rulesNote').textContent = a ? '' : 'Kuralları yalnızca yönetici değiştirebilir.';
+  $('#meInfo').textContent = `${ME.full_name || ME.username} · kullanıcı adı: ${ME.username} · ${a ? 'Yönetici' : 'Personel'}`;
+  $('#meName').textContent = ME.full_name || ME.username;
+}
+function renderUsers() {
+  $('#usersCard').hidden = !isAdmin(); if (!isAdmin()) return;
+  $('#uList').innerHTML = S.users.map(u => `<div class="item" style="cursor:default"><span><b>${esc(u.full_name || u.username)}</b> <span class="mute">@${esc(u.username)}</span></span><span class="badge ${u.active ? 'b-ok' : 'b-mute'}">${u.role === 'admin' ? 'Yönetici' : 'Personel'}${u.active ? '' : ' · pasif'}</span>
+    <span class="sub2"><button data-upw="${esc(u.id)}" style="min-height:36px">Şifre belirle</button> ${u.id !== ME.id ? `<button data-uact="${esc(u.id)}" data-on="${u.active ? 0 : 1}" style="min-height:36px">${u.active ? 'Pasif yap' : 'Aktif yap'}</button>` : ''}</span></div>`).join('');
+}
+
+/* ================= seri numarası kutusu ================= */
+const AC = (() => {
+  const inp = $('#ser'), ul = $('#serL'); let items = [], hi = 0;
+  const show = () => {
+    const qq = up(inp.value), nq = norm(qq);
+    items = S.tanks.filter(t => !qq || up(t.serial).includes(qq) || (nq && norm(t.serial).includes(nq)))
+      .sort((a, b) => (norm(b.serial).startsWith(nq) - norm(a.serial).startsWith(nq)) || a.serial.localeCompare(b.serial, 'tr')).slice(0, 8);
+    let h = items.map((t, i) => `<li data-i="${i}" class="${i === hi ? 'hi' : ''}"><b>${esc(t.serial)}</b><span>${esc(t.type)} · ${esc(locName(t.locationId))}</span></li>`).join('');
+    if (qq && !S.tanks.some(t => norm(t.serial) === nq)) h += `<li data-new="1" class="new">+ Yeni araç kaydet: ${esc(inp.value.trim())}</li>`;
+    ul.innerHTML = h; ul.hidden = !h;
+  };
+  const pick = t => { if (!t) return; inp.value = t.serial; ul.hidden = true; selTank = t; selLoc = null; renderCur(); renderLocChips(); };
+  inp.addEventListener('input', () => { hi = 0; if (selTank && norm(inp.value) !== norm(selTank.serial)) { selTank = null; renderCur(); renderLocChips(); } show(); });
+  inp.addEventListener('focus', show);
+  inp.addEventListener('blur', () => setTimeout(() => { ul.hidden = true; }, 180));
+  inp.addEventListener('keydown', e => {
+    if (ul.hidden) return;
+    if (e.key === 'ArrowDown') { hi = Math.min(hi + 1, items.length - 1); show(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { hi = Math.max(hi - 1, 0); show(); e.preventDefault(); }
+    else if (e.key === 'Enter' && items[hi]) { e.preventDefault(); pick(items[hi]); }
+    else if (e.key === 'Escape') ul.hidden = true;
+  });
+  ul.addEventListener('pointerdown', e => { const li = e.target.closest('li'); if (!li) return; e.preventDefault(); if (li.dataset.new) { ul.hidden = true; openAdd(inp.value.trim()); } else pick(items[+li.dataset.i]); });
+  return { pick, clear: () => { inp.value = ''; selTank = null; renderCur(); renderLocChips(); }, typed: v => { inp.value = v; selTank = null; renderCur(); renderLocChips(); inp.focus(); hi = 0; show(); } };
+})();
+
+function findSerial(text) {
+  const nt = norm(text); if (!nt) return null;
+  let best = null, bd = 9;
+  for (const t of S.tanks) {
+    const ns = norm(t.serial); if (ns.length < 3) continue;
+    if (nt.includes(ns)) return t;
+    const L = ns.length, tol = L <= 5 ? 1 : 2;
+    for (let i = 0; i + L - 1 <= nt.length; i++) {
+      for (const w of [L - 1, L, L + 1]) { if (w < 3 || i + w > nt.length) continue; const d = lev(nt.slice(i, i + w), ns); if (d <= tol && d < bd) { bd = d; best = t; } }
+    }
+  }
+  return best;
+}
+
+/* ================= QR ================= */
+async function decodeQRFromBlob(f) {
+  await load(LIB.jsqr);
+  const b = await createImageBitmap(f); const s = Math.min(1, 1400 / Math.max(b.width, b.height));
+  const c = document.createElement('canvas'); c.width = Math.round(b.width * s); c.height = Math.round(b.height * s);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height); const r = jsQR(d.data, d.width, d.height);
+  return r ? r.data : null;
+}
+function handleCode(code) {
+  const raw = String(code || '').trim(), ser = raw.startsWith('TT:') ? raw.slice(3) : raw;
+  const t = S.tanks.find(x => norm(x.serial) === norm(ser)) || findSerial(ser);
+  if (t) { location.hash = '#hareket'; AC.pick(t); toast('QR okundu: ' + t.serial); }
+  else { location.hash = '#hareket'; AC.typed(ser); toast('Bu kod kayıtlı değil: ' + ser); }
+}
+let qrStop = null;
+$('#qrB').onclick = async () => {
+  openSheet(`<h2>QR tara</h2><p class="mute small">Aracın üzerindeki QR etiketini çerçeveye getirin.</p><div class="video"><video id="qrV" playsinline muted></video><div class="frame"></div></div><p class="mute small" id="qrMsg">Kamera açılıyor…</p>`, () => qrStop?.());
+  try {
+    await load(LIB.jsqr);
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    const v = $('#qrV'); v.srcObject = st; await v.play(); $('#qrMsg').textContent = 'Taranıyor…';
+    const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+    const det = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+    let alive = true; qrStop = () => { alive = false; st.getTracks().forEach(t => t.stop()); };
+    const tick = async () => {
+      if (!alive) return;
+      if (v.videoWidth) {
+        let code = null;
+        if (det) { try { const r = await det.detect(v); code = r[0]?.rawValue || null; } catch (e) {} }
+        if (!code) { c.width = v.videoWidth / 2; c.height = v.videoHeight / 2; x.drawImage(v, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height); code = jsQR(d.data, d.width, d.height)?.data || null; }
+        if (code) { qrStop(); closeSheet(); handleCode(code); return; }
+      }
+      setTimeout(tick, 180);
+    };
+    tick();
+  } catch (e) { $('#qrMsg').textContent = 'Kamera açılamadı. Tarayıcıya kamera izni verin ya da 📷 düğmesiyle fotoğraf çekin.'; }
+};
+
+/* ================= OCR (telefonda, internete gönderilmez) ================= */
+let ocrWorkers = {};
+async function ocr(file, langs, onProg, opts) {
+  await load(LIB.tess);
+  const key = langs + (opts ? 'w' : '');
+  if (!ocrWorkers[key]) {
+    ocrWorkers[key] = Tesseract.createWorker(langs.split('+'), 1, { logger: m => { if (m.status && typeof m.progress === 'number') onProg?.(m.status, m.progress); } });
+  }
+  const w = await ocrWorkers[key];
+  if (opts) await w.setParameters(opts);
+  const img = await shrink(file, 1800, .92);
+  const { data } = await w.recognize(img);
+  return data.text || '';
+}
+function progUI(el) {
+  el.innerHTML = '<span class="lbl">Hazırlanıyor…</span><div class="prog"><i></i></div>'; el.hidden = false;
+  return (st, p) => { const t = { 'loading tesseract core': 'Okuyucu yükleniyor', 'loading language traineddata': 'Dil paketi yükleniyor (ilk seferde)', 'initializing api': 'Başlatılıyor', 'recognizing text': 'Okunuyor' }[st] || 'Hazırlanıyor';
+    const l = el.querySelector('.lbl'), i = el.querySelector('i'); if (l) l.textContent = t + '…'; if (i) i.style.width = Math.round(p * 100) + '%'; };
+}
+$('#scanF').addEventListener('change', async () => {
+  const f = $('#scanF').files[0]; $('#scanF').value = ''; if (!f) return;
+  const c = $('#cur'); c.className = 'cur'; const prog = progUI(c);
+  try {
+    const qr = await decodeQRFromBlob(f).catch(() => null);
+    if (qr) { handleCode(qr); return; }
+    const text = await ocr(f, 'eng', prog, { tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/ ' });
+    const m = findSerial(text);
+    if (m) { AC.pick(m); toast('Okundu: ' + m.serial + ' — kontrol edin'); return; }
+    const tok = (text.toUpperCase().match(/[A-Z0-9][A-Z0-9 -]{2,16}[A-Z0-9]/g) || []).map(s => s.trim()).filter(s => /\d/.test(s)).sort((a, b) => norm(b).length - norm(a).length)[0];
+    renderCur();
+    if (tok) { AC.typed(tok); toast('Okunan: ' + tok + ' (kayıtlı değil)'); } else toast('Numara okunamadı. Daha yakından ve düz çekin ya da elle yazın.');
+  } catch (e) { console.error(e); renderCur(); toast(e.message || 'Okuma başarısız oldu.'); }
+});
+function parseDates(text) {
+  const out = [], today = dayNum(todayStr());
+  const re = /(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2,4})/g; let m;
+  while ((m = re.exec(text))) {
+    let [, d, mo, y] = m; d = +d; mo = +mo; y = +y; if (y < 100) y += 2000;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 2020 || y > 2100) continue;
+    const s = `${y}-${pad(mo)}-${pad(d)}`, dn = dayNum(s);
+    if (dn <= today && today - dn <= 120) out.push(s);
+  }
+  return out.sort((a, b) => dayNum(b) - dayNum(a));
+}
+async function readReceipt(f) {
+  const p = $('#wRead'); const prog = progUI(p);
+  try {
+    const text = await ocr(f, 'tur+eng', prog);
+    const out = [], places = sortLocs().filter(l => l.type === 'yikama'), T = up(text), words = T.split(/[^A-Z0-9ÇĞİÖŞÜ]+/);
+    const ds = parseDates(text);
+    if (ds.length) { $('#wDate').value = ds[0]; out.push('tarih ' + fmtD(ds[0])); }
+    const pl = places.find(l => T.includes(up(l.name))) || places.find(l => up(l.name).split(/\s+/).some(w => w.length >= 4 && words.includes(w)));
+    if (pl) { $('#wPlace').value = pl.name; $('#wPlaceO').hidden = true; out.push('yer ' + pl.name); }
+    const m = findSerial(text);
+    if (m) { if (!selTank || selTank.id !== m.id) { if (selTank) out.push('⚠ fişteki araç ' + m.serial + ', seçilen ' + selTank.serial); else { AC.pick(m); out.push('araç ' + m.serial); } } else out.push('araç ' + m.serial); }
+    p.textContent = out.length ? 'Fişten okundu: ' + out.join(' · ') + '. Kontrol edip kaydedin.' : 'Fişten bilgi okunamadı; tarihi ve yeri elle girin.';
+    if (ds[0]) { const age = dayNum(todayStr()) - dayNum(ds[0]); if (age > LIMIT) p.textContent += ` Dikkat: fiş ${age} günlük, süresi geçmiş.`; }
+  } catch (e) { console.error(e); p.textContent = (e.message || 'Fiş okunamadı') + ' — bilgileri elle girin.'; }
+}
+
+/* ================= hareket / yıkama ================= */
+function setMode(m) { mode = m; $('#mMove').setAttribute('aria-pressed', m === 'move'); $('#mWash').setAttribute('aria-pressed', m === 'wash'); $('#fMove').hidden = m !== 'move'; $('#fWash').hidden = m !== 'wash'; }
+$('#mMove').onclick = () => setMode('move'); $('#mWash').onclick = () => setMode('wash');
+$('#wFile').addEventListener('change', () => { washFile = $('#wFile').files[0] || null; thumb($('#wThumb'), washFile, '📷 Fişi çek — tarih ve yer otomatik okunur'); if (washFile) readReceipt(washFile); });
+$('#mFile').addEventListener('change', () => { movePhoto = $('#mFile').files[0] || null; thumb($('#mThumb'), movePhoto, '📷 Teslim / araç fotoğrafı'); });
+$('#wPlace').addEventListener('change', () => { $('#wPlaceO').hidden = $('#wPlace').value !== 'Diğer'; });
+
+async function busy(btn, fn) {
+  if (btn.disabled) return; btn.disabled = true; const tx = btn.textContent; btn.textContent = 'Kaydediliyor…';
+  try { await fn(); } catch (e) { console.error(e); toast(e?.message?.includes('duplicate') ? 'Bu kayıt zaten var.' : (e?.message || 'Kaydedilemedi, tekrar deneyin.')); }
+  finally { btn.disabled = false; btn.textContent = tx; }
+}
+
+$('#mSave').onclick = e => busy(e.currentTarget, async () => {
+  if (!selTank) return toast('Önce aracı seçin.'); if (!selLoc) return toast('Nereye gittiğini seçin.');
+  const t = selTank, to = locBy(selLoc), now = Date.now(), note = $('#mNote').value.trim(), st = selState || t.state || '';
+  const pt = t.hitch && tankBy(t.hitch);
+  let photo = null; if (movePhoto) photo = await uploadPhoto(movePhoto, 'hareket/' + t.id);
+  await q(sb.from('acts').insert({ kind: 'move', vehicle_id: t.id, serial: t.serial, from_id: t.locationId || null, from_name: locBy(t.locationId)?.name || '', to_id: to.id, to_name: to.name, state: st, note, photo,
+    prev: { state: t.state || '', since: t.locSince || 0, delivery: t.lastDeliveryAt || 0, withId: pt ? pt.id : '', withSerial: pt ? pt.serial : '', withSince: pt ? pt.locSince || 0 : 0 } }));
+  const upd = { location_id: to.id, state: st, loc_since: iso(now) }; if (to.type === 'musteri') upd.last_delivery_at = iso(now);
+  await q(sb.from('vehicles').update(upd).eq('id', t.id));
+  if (pt) { const pu = { location_id: to.id, loc_since: iso(now) }; if (to.type === 'musteri' && pt.type === 'Tanker') pu.last_delivery_at = iso(now); await q(sb.from('vehicles').update(pu).eq('id', pt.id)); }
+  toast(`${t.serial}${pt ? ' + ' + pt.serial : ''} → ${to.name} kaydedildi`);
+  selLoc = null; selState = ''; $('#mNote').value = ''; movePhoto = null; $('#mFile').value = ''; thumb($('#mThumb'), null, '📷 Teslim / araç fotoğrafı');
+  AC.clear(); renderStates(); await reload('vehicles', 'acts');
+});
+
+$('#wSave').onclick = e => busy(e.currentTarget, async () => {
+  if (!selTank) return toast('Önce tankeri seçin.'); if (selTank.type !== 'Tanker') return toast('Yıkama fişi sadece tankerler için.');
+  const d = $('#wDate').value; if (!d) return toast('Fiş tarihini girin.');
+  if (dayNum(d) > dayNum(todayStr())) return toast('Fiş tarihi ileri bir gün olamaz.');
+  if (!washFile) return toast('Fişin fotoğrafını ekleyin.');
+  const t = selTank, place = $('#wPlace').value === 'Diğer' ? ($('#wPlaceO').value.trim() || 'Diğer') : $('#wPlace').value;
+  const photo = await uploadPhoto(washFile, 'fis/' + t.id), now = Date.now();
+  await q(sb.from('acts').insert({ kind: 'wash', vehicle_id: t.id, serial: t.serial, wash_date: d, wash_place: place, photo }));
+  await q(sb.from('vehicles').update({ last_wash_date: d, last_wash_place: place, last_wash_photo: photo, last_wash_at: iso(now), state: 'Temiz' }).eq('id', t.id));
+  const age = dayNum(todayStr()) - dayNum(d);
+  toast(age > LIMIT ? `Kaydedildi, ama fiş ${age} günlük: süresi geçmiş.` : `${t.serial} yıkama fişi kaydedildi`);
+  washFile = null; $('#wFile').value = ''; thumb($('#wThumb'), null, '📷 Fişi çek — tarih ve yer otomatik okunur');
+  $('#wDate').value = todayStr(); $('#wRead').hidden = true; $('#wPlaceO').hidden = true; $('#wPlaceO').value = ''; $('#wPlace').value = '';
+  AC.clear(); await reload('vehicles', 'acts');
+});
+
+$('#recent').addEventListener('click', e => {
+  const b = e.target.closest('[data-undo]'); if (!b) return;
+  const a = S.acts.find(x => x.id === b.dataset.undo); if (!a) return; const p = a.prev || {};
+  busy(b, async () => {
+    await q(sb.from('vehicles').update({ location_id: a.from || null, state: p.state || '', loc_since: iso(p.since || Date.now()), last_delivery_at: p.delivery ? iso(p.delivery) : null }).eq('id', a.tankId));
+    if (p.withId && tankBy(p.withId)) await q(sb.from('vehicles').update({ location_id: a.from || null, loc_since: iso(p.withSince || Date.now()) }).eq('id', p.withId));
+    await q(sb.from('acts').delete().eq('id', a.id));
+    toast(a.serial + ' eski yerine alındı'); await reload('vehicles', 'acts');
+  });
+});
+
+/* ================= sheet ================= */
+const ov = $('#ov'), sh = $('#sheet'); let onClose = null;
+function openSheet(html, close) { onClose?.(); onClose = close || null; sh.innerHTML = '<button class="x" data-close>Kapat</button>' + html; ov.hidden = false; hydrate(sh); }
+function closeSheet() { onClose?.(); onClose = null; ov.hidden = true; sh.innerHTML = ''; }
+ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) closeSheet(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) closeSheet(); });
+
+function openAdd(serial, t) {
+  const ed = !!t;
+  openSheet(`<h2>${ed ? 'Aracı düzenle' : 'Yeni araç'}</h2>
+   <label for="aS">Seri numarası</label><input id="aS" value="${esc(ed ? t.serial : serial || '')}" autocapitalize="characters">
+   <label for="aT">Tür</label><select id="aT"><option>Tanker</option><option>Çekici</option></select>
+   ${ed ? `<label for="aN">Not</label><input id="aN" value="${esc(t.note)}">` : `<label for="aL">Şu an nerede?</label><select id="aL"><option value="">Seçin</option>${sortLocs().map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select>`}
+   <div class="act"><button class="pri" id="aSave">${ed ? 'Kaydet' : 'Ekle'}</button></div>`);
+  if (ed) $('#aT').value = t.type;
+  $('#aSave').onclick = ev => busy(ev.currentTarget, async () => {
+    const s = $('#aS').value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr'); if (!s) return toast('Seri numarası girin.');
+    if (S.tanks.some(x => norm(x.serial) === norm(s) && (!ed || x.id !== t.id))) return toast('Bu seri numarası zaten kayıtlı.');
+    const ty = $('#aT').value;
+    if (ed) { await q(sb.from('vehicles').update({ serial: s, type: ty, note: $('#aN').value.trim() }).eq('id', t.id)); closeSheet(); toast('Güncellendi'); await reload('vehicles'); return; }
+    const loc = $('#aL').value || null;
+    const row = await q(sb.from('vehicles').insert({ serial: s, type: ty, location_id: loc }).select().single());
+    await q(sb.from('acts').insert({ kind: 'create', vehicle_id: row.id, serial: s }));
+    closeSheet(); toast(s + ' eklendi'); await reload('vehicles', 'acts');
+    location.hash = '#hareket'; AC.pick(tankBy(row.id));
+  });
+}
+$('#addT').onclick = () => openAdd('');
+
+async function openTank(id) {
+  const t = tankBy(id); if (!t) return; const w = wash(t);
+  openSheet(`<span class="plate" style="font-size:28px">${esc(t.serial)}</span>
+   <dl class="kv"><dt>Tür</dt><dd>${esc(t.type)}</dd><dt>Konum</dt><dd>${esc(locName(t.locationId))} <span class="mute" style="font-weight:400">${since(t)}</span></dd><dt>Durum</dt><dd>${esc(t.state || '—')}</dd>
+   ${t.type === 'Tanker' ? `<dt>Yıkama</dt><dd>${badge(w)}${t.lastWash ? `<div class="mute" style="font-weight:400;margin-top:4px">Son fiş ${fmtD(t.lastWash.date)}${t.lastWash.place ? ' · ' + esc(t.lastWash.place) : ''}</div>` : ''}</dd>` : ''}
+   ${t.note ? `<dt>Not</dt><dd>${esc(t.note)}</dd>` : ''}<dt>Güncelleme</dt><dd>${t.updatedAt ? fmtT(t.updatedAt) : '—'}</dd></dl>
+   ${t.lastWash?.photo ? `<img class="photo" alt="Son yıkama fişi" data-photo="${esc(t.lastWash.photo)}">` : ''}
+   <div id="dHitch" class="mt8"></div>
+   <div class="act"><button class="pri" id="dMove">Taşı</button>${t.type === 'Tanker' ? '<button id="dWash">Fiş ekle</button>' : ''}<button id="dQR">QR etiket</button><button id="dEdit">Düzenle</button>${isAdmin() ? '<button id="dDel">Sil</button>' : ''}</div>
+   <div class="gal" id="dGal"></div>
+   <h3>Geçmiş</h3><div class="feed" id="dHist">${S.acts.filter(a => a.tankId === t.id).slice(0, 40).map(a => `<div>${actLine(a)}</div>`).join('') || '<div class="mute">Kayıt yok.</div>'}</div>`);
+  const gal = S.acts.filter(a => a.tankId === t.id && a.photo).slice(0, 12);
+  $('#dGal').innerHTML = gal.map(a => `<img alt="Fotoğraf" data-ph="${esc(a.photo)}" data-photo="${esc(a.photo)}">`).join(''); hydrate(sh);
+  const hb = $('#dHitch'), other = t.type === 'Tanker' ? 'Çekici' : 'Tanker';
+  if (t.hitch && tankBy(t.hitch)) {
+    hb.innerHTML = `<div class="cur rowBetween"><span>🔗 Bağlı ${other.toLowerCase()}: <b>${esc(tankBy(t.hitch).serial)}</b></span><button id="hOff">Ayır</button></div>`;
+    $('#hOff').onclick = ev => busy(ev.currentTarget, async () => { const b = tankBy(t.hitch);
+      await q(sb.from('vehicles').update({ hitch_id: null }).eq('id', t.id)); if (b) await q(sb.from('vehicles').update({ hitch_id: null }).eq('id', b.id));
+      await q(sb.from('acts').insert({ kind: 'unhitch', vehicle_id: t.id, serial: t.serial, other_serial: b ? b.serial : '' }));
+      closeSheet(); toast('Ayrıldı'); await reload('vehicles', 'acts'); });
+  } else {
+    const fr = S.tanks.filter(x => x.type === other && !(x.hitch && tankBy(x.hitch))).sort((a, b) => a.serial.localeCompare(b.serial, 'tr'));
+    hb.innerHTML = fr.length ? `<div class="serRow"><select id="hSel"><option value="">${other} bağla…</option>${fr.map(x => `<option value="${esc(x.id)}">${esc(x.serial)} · ${esc(locName(x.locationId))}</option>`).join('')}</select><button id="hOn">Bağla</button></div>` : '';
+    if (fr.length) $('#hOn').onclick = ev => busy(ev.currentTarget, async () => {
+      const o = tankBy($('#hSel').value); if (!o) return toast(other + ' seçin.');
+      const tanker = t.type === 'Tanker' ? t : o, cek = t.type === 'Tanker' ? o : t;
+      await q(sb.from('vehicles').update({ hitch_id: cek.id }).eq('id', tanker.id));
+      await q(sb.from('vehicles').update({ hitch_id: tanker.id, location_id: tanker.locationId || null, loc_since: iso(Date.now()) }).eq('id', cek.id));
+      await q(sb.from('acts').insert({ kind: 'hitch', vehicle_id: tanker.id, serial: tanker.serial, other_serial: cek.serial }));
+      closeSheet(); toast(tanker.serial + ' 🔗 ' + cek.serial + ' bağlandı'); await reload('vehicles', 'acts');
+    });
+  }
+  const go = m => { closeSheet(); location.hash = '#hareket'; setMode(m); AC.pick(t); };
+  $('#dMove').onclick = () => go('move'); if ($('#dWash')) $('#dWash').onclick = () => go('wash');
+  $('#dQR').onclick = () => printLabels([t]);
+  $('#dEdit').onclick = () => openAdd('', t);
+  if ($('#dDel')) $('#dDel').onclick = ev => { const b = ev.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Emin misiniz? Tekrar dokunun'; b.style.color = 'var(--bad)'; return; }
+    busy(b, async () => { await q(sb.from('vehicles').delete().eq('id', t.id)); closeSheet(); toast(t.serial + ' silindi'); await reload('vehicles', 'acts'); }); };
+}
+async function openPhoto(path) { openSheet(`<h2>Fotoğraf</h2><img class="photo" alt="Fotoğraf" data-photo="${esc(path)}">`); }
+document.addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'); if (o) { openTank(o.dataset.open); return; }
+  const p = e.target.closest('[data-ph]'); if (p) { e.preventDefault(); openPhoto(p.dataset.ph); }
+});
+
+/* ================= QR etiket ================= */
+async function printLabels(list) {
+  if (!list.length) return toast('Etiket basılacak araç yok.');
+  await load(LIB.qrgen);
+  const box = $('#labels');
+  box.innerHTML = list.map(t => { const g = qrcode(0, 'M'); g.addData('TT:' + t.serial); g.make();
+    return `<div class="lbl">${g.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}<b>${esc(t.serial)}</b><small>${esc(t.type)}${S.set.company ? ' · ' + esc(S.set.company) : ''}</small></div>`; }).join('');
+  openSheet(`<h2>QR etiketleri</h2><p class="mute">${list.length} etiket hazır. Yazdır'a basın; A4 kağıda 3 sütun basılır. Etiketi aracın görünür bir yerine yapıştırın, sonra Hareket ekranındaki <b>QR</b> düğmesiyle okutun.</p>
+    <div class="act"><button class="pri" id="lblPrint">Yazdır</button></div><div class="labels" style="padding:0;margin-top:14px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${box.innerHTML}</div>`);
+  $('#lblPrint').onclick = () => window.print();
+}
+$('#lblB').onclick = () => printLabels(filtered());
+
+/* ================= Excel ================= */
+$('#expB').onclick = async () => {
+  try {
+    await load(LIB.xlsx);
+    const rows = [...S.tanks].sort((a, b) => a.serial.localeCompare(b.serial, 'tr')).map(t => ({ 'Seri no': t.serial, 'Tür': t.type, 'Lokasyon': locName(t.locationId), 'Lokasyon türü': TYPES[locBy(t.locationId)?.type] || '', 'Durum': t.state, 'Kaç gündür': days(t), 'Bağlı': hitchTxt(t).replace('🔗 ', ''), 'Son yıkama fişi': fmtD(t.lastWash?.date), 'Yıkama yeri': t.lastWash?.place || '', 'Yıkama durumu': wash(t)?.t || '', 'Not': t.note }));
+    const acts = S.acts.map(a => ({ 'Tarih': new Date(a.at).toLocaleString('tr-TR'), 'İşlem': { move: 'Hareket', wash: 'Yıkama', create: 'Kayıt', hitch: 'Bağlama', unhitch: 'Ayırma' }[a.kind] || a.kind, 'Seri no': a.serial, 'Nereden': a.fromName, 'Nereye': a.toName, 'Durum': a.state, 'Fiş tarihi': fmtD(a.date), 'Yıkama yeri': a.place, 'Not': a.note, 'Kişi': a.byName }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Araçlar');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(acts), 'Hareketler');
+    XLSX.writeFile(wb, `tank-takip-${todayStr()}.xlsx`);
+  } catch (e) { toast(e.message || 'Excel oluşturulamadı.'); }
+};
+$('#impB').onclick = () => {
+  openSheet(`<h2>Excel'den aktar</h2><p class="mute">Excel dosyanızı seçin ya da üç sütunu kopyalayıp aşağıya yapıştırın: <b>Seri no · Tür · Lokasyon</b>. Tür boşsa Tanker sayılır; bilinmeyen lokasyonlar Depo olarak eklenir; kayıtlı seri numaraları atlanır.</p>
+   <label class="thumbBtn" for="impF" style="min-height:60px">📄 Excel dosyası seç (.xlsx, .xls, .csv)</label><input type="file" id="impF" accept=".xlsx,.xls,.csv" hidden>
+   <label for="imp">veya yapıştırın</label><textarea id="imp" rows="8" placeholder="TNK-001	Tanker	Akdeniz Kimya"></textarea>
+   <div class="act"><button class="pri" id="impGo">Aktar</button></div><p id="impMsg" class="mute"></p>`);
+  let fileRows = null;
+  $('#impF').onchange = async () => {
+    const f = $('#impF').files[0]; if (!f) return;
+    try { await load(LIB.xlsx); const wb = XLSX.read(await f.arrayBuffer()); const ws = wb.Sheets[wb.SheetNames[0]];
+      fileRows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false }).map(r => r.map(c => String(c ?? '').trim()));
+      $('#impMsg').textContent = `${f.name}: ${fileRows.length} satır okundu. Aktar'a basın.`; } catch (e) { $('#impMsg').textContent = 'Dosya okunamadı.'; }
+  };
+  $('#impGo').onclick = ev => busy(ev.currentTarget, async () => {
+    const rows = (fileRows || $('#imp').value.split(/\r?\n/).map(r => r.split(/\t|;/).map(c => c.trim()))).filter(r => r[0] && !/^seri/i.test(r[0]));
+    let add = 0, skip = 0;
+    for (const [s0, ty, ln] of rows) {
+      const s = s0.replace(/\s+/g, ' ').toLocaleUpperCase('tr');
+      if (S.tanks.some(t => norm(t.serial) === norm(s))) { skip++; continue; }
+      let loc = null;
+      if (ln) { let l = S.locs.find(x => up(x.name) === up(ln));
+        if (!l) { const r = await q(sb.from('locations').insert({ name: ln, type: 'depo' }).select().single()); l = { id: r.id, name: r.name, type: r.type }; S.locs.push(l); }
+        loc = l.id; }
+      const type = /çek|cek/i.test(ty || '') ? 'Çekici' : 'Tanker';
+      const r = await q(sb.from('vehicles').insert({ serial: s, type, location_id: loc }).select().single());
+      S.tanks.push(mv(r)); add++; $('#impMsg').textContent = add + ' kayıt eklendi…';
+    }
+    $('#impMsg').textContent = `${add} kayıt eklendi${skip ? ', ' + skip + ' tekrar atlandı' : ''}.`; toast('Aktarım bitti');
+    await reload('vehicles', 'locations');
+  });
+};
+
+/* ================= lokasyon / kurallar / kullanıcılar ================= */
+function resetLoc() { editLoc = null; $('#lName').value = ''; $('#lfT').textContent = 'Lokasyon ekle'; $('#lCancel').hidden = true; }
+$('#lCancel').onclick = resetLoc;
+$('#lSave').onclick = e => busy(e.currentTarget, async () => {
+  const n = $('#lName').value.trim(), ty = $('#lType').value; if (!n) return toast('Ad girin.');
+  if (S.locs.some(l => up(l.name) === up(n) && l.id !== editLoc)) return toast('Bu isimde lokasyon var.');
+  if (editLoc) await q(sb.from('locations').update({ name: n, type: ty }).eq('id', editLoc));
+  else await q(sb.from('locations').insert({ name: n, type: ty }));
+  toast(n + ' kaydedildi'); resetLoc(); await reload('locations');
+});
+$('#lList').addEventListener('click', e => {
+  const ed = e.target.closest('[data-ledit]');
+  if (ed) { const l = locBy(ed.dataset.ledit); editLoc = l.id; $('#lName').value = l.name; $('#lType').value = l.type; $('#lfT').textContent = 'Lokasyonu düzenle'; $('#lCancel').hidden = false; $('#lName').focus(); scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const d = e.target.closest('[data-ldel]');
+  if (d) { if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = 'Emin misiniz?'; return; } busy(d, async () => { await q(sb.from('locations').delete().eq('id', d.dataset.ldel)); toast('Silindi'); await reload('locations'); }); }
+});
+$('#cSave').onclick = e => busy(e.currentTarget, async () => {
+  const w = Math.round(+$('#cWash').value), c = Math.round(+$('#cCust').value); if (!(w >= 1 && w <= 30 && c >= 1 && c <= 90)) return toast('Gün sayılarını kontrol edin.');
+  await q(sb.from('settings').update({ wash_days: w, cust_days: c, company: $('#cCompany').value.trim() }).eq('id', 1)); toast('Kurallar kaydedildi'); $('#cSave').blur(); await reload('settings');
+});
+$('#pwSave').onclick = e => busy(e.currentTarget, async () => {
+  const a = $('#pw1').value, b = $('#pw2').value; if (a.length < 6) return toast('Şifre en az 6 karakter olmalı.'); if (a !== b) return toast('Şifreler aynı değil.');
+  const { error } = await sb.auth.updateUser({ password: a }); if (error) throw error; $('#pw1').value = $('#pw2').value = ''; toast('Şifreniz değiştirildi');
+});
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('#meBtn').onclick = () => { location.hash = '#ayarlar'; };
+$('#nuSave').onclick = e => busy(e.currentTarget, async () => {
+  const u = $('#nuUser').value.trim().toLowerCase(), p = $('#nuPass').value, n = $('#nuName').value.trim();
+  if (!/^[a-z0-9._-]{3,30}$/.test(u)) return toast('Kullanıcı adı 3-30 karakter: küçük harf, rakam, nokta, tire (Türkçe karakter yok).');
+  if (p.length < 6) return toast('Şifre en az 6 karakter olmalı.');
+  await q(sb.rpc('admin_create_user', { p_username: u, p_password: p, p_full_name: n, p_role: $('#nuRole').value }));
+  toast(`${u} oluşturuldu. Kullanıcı adı ve şifreyi kişiye iletin.`); $('#nuUser').value = $('#nuPass').value = $('#nuName').value = ''; await reload('profiles');
+});
+$('#uList').addEventListener('click', e => {
+  const pw = e.target.closest('[data-upw]');
+  if (pw) { const u = S.users.find(x => x.id === pw.dataset.upw);
+    openSheet(`<h2>Şifre belirle</h2><p class="mute">${esc(u.full_name || u.username)} (@${esc(u.username)}) için yeni şifre.</p><label for="spw">Yeni şifre</label><input id="spw" autocomplete="new-password"><div class="act"><button class="pri" id="spwGo">Kaydet</button></div>`);
+    $('#spwGo').onclick = ev => busy(ev.currentTarget, async () => { const p = $('#spw').value; if (p.length < 6) return toast('En az 6 karakter.'); await q(sb.rpc('admin_set_password', { p_user: u.id, p_password: p })); closeSheet(); toast('Şifre değiştirildi'); });
+    return; }
+  const ac = e.target.closest('[data-uact]');
+  if (ac) busy(ac, async () => { await q(sb.rpc('admin_set_active', { p_user: ac.dataset.uact, p_active: ac.dataset.on === '1' })); toast('Güncellendi'); await reload('profiles'); });
+});
+
+/* ================= sor (yerel) ================= */
+const QS = ['Hazır tankerler', 'Fişi geçenler', 'Yarın fişi dolacaklar', 'Müşteride bekleyenler', 'Bu hafta teslimatlar', 'Bu ay yıkamalar', '7 gündür bekleyenler', 'Kirli tanklar', 'Çekiciler', 'Kaç araç nerede'];
+$('#askC').innerHTML = QS.map(x => `<button data-q="${esc(x)}">${esc(x)}</button>`).join('');
+$('#askC').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) { $('#askQ').value = b.dataset.q; ask(); } });
+$('#askB').onclick = () => ask(); $('#askQ').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+const chip = t => `<button class="plate" style="font-size:16px;cursor:pointer;min-height:0;padding:1px 8px" data-open="${esc(t.id)}">${esc(t.serial)}</button>`;
+const tline = (t, ex) => `<div class="tline">${chip(t)} <span class="mute">${esc(t.type)}</span> · ${esc(locName(t.locationId))}${t.state ? ' · ' + esc(t.state) : ''} · ${since(t)}${ex ? ' · ' + ex : ''}</div>`;
+const block = (title, ts, ex) => `<b>${esc(title)}: ${ts.length}</b>` + (ts.length ? ts.map(t => tline(t, ex && ex(t))).join('') : '<div class="mute">Kayıt yok.</div>');
+const has = (Q, ...w) => w.some(x => Q.includes(x));
+function period(Q) {
+  const d = new Date(); d.setHours(0, 0, 0, 0); const t0 = d.getTime();
+  if (has(Q, 'BUGÜN')) return [t0, 'bugün']; if (has(Q, 'DÜN')) return [t0 - 864e5, 'dünden beri'];
+  if (has(Q, 'HAFTA')) return [Date.now() - 7 * 864e5, 'son 7 gün']; if (has(Q, 'YIL')) return [Date.now() - 365 * 864e5, 'son 1 yıl'];
+  return [Date.now() - 30 * 864e5, 'son 30 gün'];
+}
+function countTable(m) { const e = Object.entries(m).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...e.map(x => x[1]));
+  return e.length ? e.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><i style="width:${Math.max(3, v / mx * 100)}%"></i><span>${v}</span></div>`).join('') : '<div class="mute">Kayıt yok.</div>'; }
+function answer(qs) {
+  const Q = up(qs), nQ = norm(qs), num = +(Q.match(/(\d+)\s*GÜN/) || [])[1] || 0;
+  const tk = S.tanks.filter(t => norm(t.serial).length >= 3 && nQ.includes(norm(t.serial)));
+  if (tk.length) return tk.map(t => { const w = wash(t), as = S.acts.filter(a => a.tankId === t.id).slice(0, 8);
+    return `${tline(t)}${w ? '<div class="mt8">' + badge(w) + '</div>' : ''}${hitchTxt(t) ? '<div>' + esc(hitchTxt(t)) + '</div>' : ''}<div class="feed mt8">${as.map(a => `<div>${actLine(a)}</div>`).join('') || '<div class="mute">Hareket yok.</div>'}</div>`; }).join('<br>');
+  const [from, pl] = period(Q), words = Q.split(/[^A-Z0-9ÇĞİÖŞÜ]+/);
+  const lc = S.locs.find(l => Q.includes(up(l.name))) || S.locs.find(l => up(l.name).split(/\s+/).some(w => w.length >= 4 && words.includes(w)));
+  if (has(Q, 'TESLİMAT', 'SEVK', 'GÖNDER', 'GİTTİ')) {
+    const dl = S.acts.filter(a => a.kind === 'move' && a.at >= from && locBy(a.to)?.type === 'musteri' && (!lc || a.to === lc.id));
+    if (lc) return `<b>${esc(lc.name)} — ${pl}: ${dl.length} teslimat</b>` + dl.map(a => `<div class="tline">${actLine(a)}</div>`).join('');
+    const m = {}; dl.forEach(a => { const k = a.toName || locName(a.to); m[k] = (m[k] || 0) + 1; });
+    return `<b>${pl}: toplam ${dl.length} teslimat</b><div class="bars mt8">${countTable(m)}</div>`;
+  }
+  if (has(Q, 'YIKAMA', 'YIKANDI', 'YIKANAN') && !has(Q, 'GEÇ', 'DOL', 'BİT', 'SÜRE', 'YARIN', 'YIKANMA')) {
+    const ws = S.acts.filter(a => a.kind === 'wash' && a.at >= from); const m = {}; ws.forEach(a => { const k = a.place || 'Belirtilmemiş'; m[k] = (m[k] || 0) + 1; });
+    return `<b>${pl}: toplam ${ws.length} yıkama</b><div class="bars mt8">${countTable(m)}</div>`;
+  }
+  if (has(Q, 'YARIN')) return block('Fişi yarın son gününe girecek tankerler', S.tanks.filter(t => wash(t)?.t === 'Fiş yarın son gün'), t => t.lastWash ? 'fiş ' + fmtD(t.lastWash.date) : '');
+  if (has(Q, 'FİŞ', 'YIKANMA', 'SÜRE')) return block('Fişi geçen / son gününde / yıkanmamış tankerler', S.tanks.filter(t => wash(t)?.a), t => badge(wash(t)));
+  if (has(Q, 'HAZIR', 'KULLAN', 'MÜSAİT')) return block('Kullanıma hazır tankerler', S.tanks.filter(ready).filter(t => !lc || t.locationId === lc.id), t => badge(wash(t)));
+  if (has(Q, 'MÜŞTERİ') && !lc) { const ts = S.tanks.filter(t => locBy(t.locationId)?.type === 'musteri' && (!num || days(t) >= num)).sort((a, b) => days(b) - days(a)); return block('Müşteride bekleyen araçlar' + (num ? ` (${num}+ gün)` : ''), ts); }
+  if (has(Q, 'BEKLE', 'KIPIRDA', 'DURAN', 'UZUN')) { const n = num || 7; const ts = S.tanks.filter(t => locBy(t.locationId)?.type !== 'musteri' && (!lc || t.locationId === lc.id) && days(t) >= n).sort((a, b) => days(b) - days(a)); return block(`${n} gündür veya daha uzun süredir yerinden kıpırdamayanlar`, ts); }
+  for (const st of STATES) if (Q.includes(up(st))) return block(st + ' araçlar', S.tanks.filter(t => t.state === st && (!lc || t.locationId === lc.id)));
+  if (has(Q, 'ÇEKİCİ')) return block('Çekiciler', S.tanks.filter(t => t.type === 'Çekici').sort((a, b) => a.serial.localeCompare(b.serial, 'tr')), t => hitchTxt(t) ? esc(hitchTxt(t)) : 'boşta');
+  if (lc) return block(lc.name + ' — şu an orada olanlar', S.tanks.filter(t => t.locationId === lc.id));
+  if (has(Q, 'KAÇ', 'TOPLAM', 'SAYI', 'NEREDE')) { const m = {}; S.tanks.forEach(t => { const k = locName(t.locationId); m[k] = (m[k] || 0) + 1; }); return `<b>Toplam ${S.tanks.length} araç</b><div class="bars mt8">${countTable(m)}</div>`; }
+  return `<b>Bunu anlayamadım.</b><div class="mute mt8">Şunları deneyin: bir seri numarası (geçmişi gelir), bir firma/depo adı (orada olanlar), “hazır”, “fişi geçenler”, “yarın”, “müşteride bekleyenler”, “10 gündür bekleyenler”, “bu hafta teslimat”, “Akdeniz teslimat bu ay”, “bu ay yıkama”, “kirli”, “çekiciler”, “kaç araç nerede”.</div>`;
+}
+function ask() { const v = $('#askQ').value.trim(); if (!v) return; const out = $('#askA'); out.hidden = false; out.innerHTML = answer(v); }
+
+/* ================= giriş ================= */
+const toEmail = u => u.trim().toLowerCase() + '@' + DOMAIN;
+$('#lgEye').onclick = () => { const i = $('#lgP'); i.type = i.type === 'password' ? 'text' : 'password'; };
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); const b = $('#lgBtn'), er = $('#lgErr'); er.hidden = true;
+  const u = $('#lgU').value.trim(), p = $('#lgP').value; if (!u || !p) return;
+  b.disabled = true; b.textContent = 'Giriş yapılıyor…';
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email: toEmail(u), password: p });
+    if (error) throw error;
+    await start();
+  } catch (x) {
+    er.textContent = /invalid|credentials/i.test(x.message) ? 'Kullanıcı adı veya şifre hatalı.' : /banned/i.test(x.message) ? 'Hesabınız pasif. Yöneticinize başvurun.' : (x.message || 'Giriş yapılamadı.');
+    er.hidden = false;
+  } finally { b.disabled = false; b.textContent = 'Giriş yap'; }
+});
+function showLogin() { $('#app').hidden = true; $('#login').hidden = false; setTimeout(() => $('#lgU').focus(), 50); }
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showLogin();
+  try {
+    const me = await q(sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle());
+    if (!me || !me.active) { await sb.auth.signOut(); showLogin(); const er = $('#lgErr'); er.textContent = 'Hesabınız pasif ya da bulunamadı.'; er.hidden = false; return; }
+    ME = me;
+  } catch (e) { showLogin(); const er = $('#lgErr'); er.textContent = 'Sunucuya ulaşılamadı. İnternetinizi kontrol edin.'; er.hidden = false; return; }
+  $('#login').hidden = true; $('#app').hidden = false;
+  route(); renderStates(); setMode('move'); $('#wDate').value = todayStr();
+  await reload('locations', 'vehicles', 'acts', 'settings', 'profiles');
+  subscribe();
+}
+sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') { ME = null; showLogin(); } });
+start();
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+})();
