@@ -9,17 +9,17 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tank Takip">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 
 <!-- ============ GİRİŞ ============ -->
 <section id="login" class="login" hidden>
-  <svg class="scene" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <svg class="scene" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice" id="scene" aria-hidden="true">
     <defs>
       <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b2227"/><stop offset=".55" stop-color="#17464c"/><stop offset=".82" stop-color="#e2834a"/><stop offset="1" stop-color="#ffb36b"/></linearGradient>
       <linearGradient id="tankG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9eef0"/><stop offset=".45" stop-color="#b9c6ca"/><stop offset="1" stop-color="#6f8186"/></linearGradient>
@@ -54,7 +54,7 @@
     </g>
   </svg>
   <form class="loginCard" id="loginForm" autocomplete="on">
-    <div class="brand"><img src="icon.svg" alt="" width="44" height="44"><div><h1>Tank Takip</h1><p>Tanker ve çekici takip sistemi</p></div></div>
+    <div class="brand big"><img src="icon.svg?v=2" alt="" width="64" height="64"><div><h1>Tank<span>Takip</span></h1><p>Tanker ve çekici takip sistemi</p></div></div>
     <label for="lgU">Kullanıcı adı</label>
     <input id="lgU" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="lgP">Şifre</label>
@@ -69,7 +69,7 @@
 <div id="app" hidden>
 <header class="top">
   <div class="topIn">
-    <div class="brand"><img src="icon.svg" alt="" width="36" height="36"><div><h1>Tank Takip</h1><p id="company"></p></div></div>
+    <div class="brand"><img src="icon.svg?v=2" alt="" width="42" height="42"><div><h1>Tank<span>Takip</span></h1><p id="company"></p></div></div>
     <div class="stats" id="stats"></div>
     <button class="ghost" id="meBtn" title="Hesabım"><span id="meName"></span> ▾</button>
   </div>
@@ -91,9 +91,8 @@
    <div class="seg"><button id="mMove" aria-pressed="true">Araç taşı</button><button id="mWash" aria-pressed="false">Yıkama fişi</button></div>
    <label for="ser">Seri numarası</label>
    <div class="serRow">
-     <div class="acw"><input id="ser" autocomplete="off" placeholder="Yazın, okutun veya QR tarayın" autocapitalize="characters" spellcheck="false"><ul class="acl" id="serL" hidden></ul></div>
-     <button class="scanB" id="qrB" title="QR kodu kamerayla tara">QR</button>
-     <label class="scanB" for="scanF" title="Fotoğraftan numara oku">📷</label>
+     <div class="acw"><input id="ser" autocomplete="off" placeholder="Yazmaya başlayın veya fotoğrafını çekin" autocapitalize="characters" spellcheck="false"><ul class="acl" id="serL" hidden></ul></div>
+     <label class="scanB" for="scanF" title="Fotoğraftan numara oku"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></label>
    </div>
    <input type="file" id="scanF" accept="image/*" capture="environment" hidden>
    <div id="cur" class="cur mute"></div>
@@ -149,7 +148,6 @@
    <button class="pri" id="addT">+ Araç ekle</button>
    <button id="impB">Excel'den aktar</button>
    <button id="expB">Excel indir</button>
-   <button id="lblB">QR etiket bas</button>
   </div>
   <p class="mute small" id="tCount"></p>
   <div class="list" id="tList"></div>
@@ -177,8 +175,12 @@
  <div class="card">
   <div class="rowBetween"><h2>Özet</h2><select id="rPer" style="width:auto"><option value="7">Son 7 gün</option><option value="30" selected>Son 30 gün</option><option value="90">Son 90 gün</option><option value="365">Son 1 yıl</option></select></div>
   <div class="kpis" id="kpis"></div>
-  <h3>Günlük hareket</h3>
-  <div class="spark" id="spark"></div>
+  <div class="chartHead"><h3>Günlük faaliyet</h3><div class="legend"><span><i style="background:var(--c1)"></i>Teslimat</span><span><i style="background:var(--c2)"></i>Dönüş / transfer</span><span><i style="background:var(--c3)"></i>Yıkama</span></div></div>
+  <div class="fig" id="daily"></div>
+  <div class="grid2 mt16">
+   <div><h3>Filo durumu</h3><div class="donutWrap"><div class="fig donut" id="donut"></div><div class="legend col" id="donutLeg"></div></div></div>
+   <div><h3>Lokasyonlarda araç</h3><div class="bars" id="bLoc"></div></div>
+  </div>
   <div class="grid2 mt16">
    <div><h3>Müşterilere teslimat</h3><div class="bars" id="bCust"></div></div>
    <div><h3>Yıkama noktaları</h3><div class="bars" id="bWash"></div></div>
@@ -239,9 +241,8 @@
 
 <div class="ov" id="ov" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" hidden></div>
-<div id="labels" class="labels" hidden></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=1"></script>
+<script src="vendor/supabase.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

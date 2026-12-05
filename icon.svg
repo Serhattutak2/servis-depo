@@ -1,1 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0e2a2f"/><rect x="7" y="22" width="36" height="18" rx="9" fill="#dfe7e9"/><rect x="21" y="27" width="10" height="8" rx="1.5" fill="#ff6a1f"/><path d="M45 25h7l5 7v8H45z" fill="#ff6a1f"/><rect x="6" y="40" width="52" height="3" rx="1.5" fill="#56686d"/><circle cx="16" cy="45" r="4.5" fill="#111"/><circle cx="34" cy="45" r="4.5" fill="#111"/><circle cx="51" cy="45" r="4.5" fill="#111"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d5660"/>
+      <stop offset="1" stop-color="#0a1f23"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".35" stop-color="#e3eaec"/>
+      <stop offset=".7" stop-color="#a9b8bc"/>
+      <stop offset="1" stop-color="#6d7f84"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#e5520f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".38" r=".6">
+      <stop offset="0" stop-color="#ff8a3d" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+  <!-- tank -->
+  <rect x="62" y="232" width="268" height="118" rx="59" fill="url(#steel)"/>
+  <rect x="62" y="232" width="268" height="118" rx="59" fill="none" stroke="#0a1f23" stroke-opacity=".25" stroke-width="4"/>
+  <path d="M90 262h210" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".8"/>
+  <rect x="146" y="232" width="34" height="118" fill="url(#orange)"/>
+  <rect x="212" y="232" width="34" height="118" fill="url(#orange)"/>
+  <!-- chassis -->
+  <rect x="62" y="346" width="368" height="18" rx="9" fill="#0d2a2f"/>
+  <!-- cab -->
+  <path d="M342 268h46c8 0 15 4 19 10l28 42c3 4 4 9 4 14v28H342z" fill="url(#orange)"/>
+  <path d="M356 282h34l24 36h-58z" fill="#123c42"/>
+  <!-- wheels -->
+  <g fill="#0d1416">
+    <circle cx="118" cy="376" r="30"/><circle cx="194" cy="376" r="30"/><circle cx="392" cy="376" r="30"/>
+  </g>
+  <g fill="#c7d3d6"><circle cx="118" cy="376" r="11"/><circle cx="194" cy="376" r="11"/><circle cx="392" cy="376" r="11"/></g>
+  <!-- tracking pin -->
+  <path d="M256 70c-42 0-76 33-76 75 0 54 76 117 76 117s76-63 76-117c0-42-34-75-76-75z" fill="url(#orange)" stroke="#0a1f23" stroke-opacity=".2" stroke-width="4"/>
+  <circle cx="256" cy="145" r="30" fill="#fff"/>
+  <circle cx="256" cy="145" r="13" fill="#0e2a2f"/>
+</svg>

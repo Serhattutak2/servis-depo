@@ -6,10 +6,8 @@ const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJ
 const DOMAIN = 'tanktakip.app';
 const BUCKET = 'fotograflar';
 const LIB = {
-  tess: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
-  jsqr: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
-  qrgen: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',
-  xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+  tess: 'vendor/ocr/tesseract.min.js',
+  xlsx: 'vendor/xlsx.full.min.js',
 };
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -151,7 +149,7 @@ function render() {
 function renderCur() {
   const c = $('#cur');
   if (selTank) selTank = tankBy(selTank.id) || null;
-  if (!selTank) { c.className = 'cur mute'; c.textContent = 'Araç seçilmedi. Seri numarasını yazın, 📷 ile fotoğrafını çekin veya QR etiketini tarayın.'; return; }
+  if (!selTank) { c.className = 'cur mute'; c.textContent = 'Araç seçilmedi. Seri numarasının ilk harflerini yazıp listeden seçin ya da kamera düğmesiyle plakanın fotoğrafını çekin.'; return; }
   const w = wash(selTank); c.className = 'cur';
   c.innerHTML = `<span class="plate">${esc(selTank.serial)}</span> <span class="mute">${esc(selTank.type)}</span>
     <div class="mt8">Şu an: <b>${esc(locName(selTank.locationId))}</b>${selTank.state ? ' · ' + esc(selTank.state) : ''} <span class="mute">${since(selTank)}</span></div>
@@ -224,14 +222,53 @@ function bars(el, m) {
   const e = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 10), mx = Math.max(1, ...e.map(x => x[1]));
   el.innerHTML = e.length ? e.map(([k, v]) => `<div class="bar"><span title="${esc(k)}">${esc(k)}</span><i style="width:${Math.max(3, v / mx * 100)}%"></i><span>${v}</span></div>`).join('') : '<div class="mute">Kayıt yok.</div>';
 }
+function drawDaily(per, as) {
+  const el = $('#daily'), nd = Math.min(per, 60), t0 = dayNum(todayStr());
+  const rows = Array.from({ length: nd }, (_, i) => ({ d: ymd(new Date(Date.now() - (nd - 1 - i) * 864e5)), a: 0, b: 0, c: 0 }));
+  as.forEach(a => { const i = nd - 1 - (t0 - dayNum(ymd(new Date(a.at)))); if (i < 0 || i >= nd) return;
+    if (a.kind === 'wash') rows[i].c++; else if (a.kind === 'move') { if (locBy(a.to)?.type === 'musteri') rows[i].a++; else rows[i].b++; } });
+  const W = el.clientWidth || 600, H = el.clientHeight || 220, L = 28, B = 22, T = 8, cw = (W - L) / nd, mx = Math.max(4, ...rows.map(r => r.a + r.b + r.c));
+  const step = Math.ceil(mx / 4), top = step * 4, y = v => T + (H - T - B) * (1 - v / top);
+  let g = '';
+  for (let v = 0; v <= top; v += step) g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const every = nd > 31 ? 7 : nd > 14 ? 4 : 1, bw = Math.max(2, cw * .68);
+  rows.forEach((r, i) => {
+    const x = L + i * cw + (cw - bw) / 2; let acc = 0;
+    for (const [k, col] of [['a', 'var(--c1)'], ['b', 'var(--c2)'], ['c', 'var(--c3)']]) { const v = r[k]; if (!v) continue;
+      g += `<rect x="${x}" y="${y(acc + v)}" width="${bw}" height="${y(acc) - y(acc + v)}" rx="${Math.min(3, bw / 3)}" fill="${col}"/>`; acc += v; }
+    g += `<rect class="hit" data-i="${i}" x="${L + i * cw}" y="${T}" width="${cw}" height="${H - T - B}" fill="transparent"/>`;
+    if ((i % every === 0 && nd - 1 - i >= Math.ceil(every / 2) + (every > 1 ? 1 : 0)) || i === nd - 1) g += `<text x="${L + i * cw + cw / 2}" y="${H - 6}" text-anchor="middle">${r.d.slice(8)}.${r.d.slice(5, 7)}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg><div class="tip" hidden></div>`;
+  const tip = el.querySelector('.tip');
+  el.querySelector('svg').onpointermove = e => { const h = e.target.closest('.hit'); if (!h) { tip.hidden = true; return; } const r = rows[+h.dataset.i];
+    tip.textContent = `${fmtD(r.d)} · ${r.a} teslimat · ${r.b} dönüş · ${r.c} yıkama`; tip.hidden = false;
+    tip.style.left = Math.min(Math.max(e.offsetX, 90), W - 90) + 'px'; tip.style.top = e.offsetY + 'px'; };
+  el.querySelector('svg').onpointerleave = () => tip.hidden = true;
+}
+function drawDonut() {
+  const parts = [['Uyarıda', 'var(--c5)', t => probs(t).length > 0], ['Müşteride', 'var(--c1)', t => locBy(t.locationId)?.type === 'musteri'], ['Kullanıma hazır', 'var(--ok)', ready], ['Depoda dolu', 'var(--c2)', t => t.state === 'Dolu'], ['Diğer (boş/kirli)', 'var(--c6)', () => true]];
+  const tanks = S.tanks.filter(t => t.type === 'Tanker'), cnt = parts.map(() => 0);
+  tanks.forEach(t => { const i = parts.findIndex(p => p[2](t)); cnt[i]++; });
+  const el = $('#donut'), R = 70, C = 2 * Math.PI * R; let off = 0, g = '';
+  cnt.forEach((c, i) => { if (!c) return; const len = c / Math.max(1, tanks.length) * C;
+    g += `<circle cx="85" cy="85" r="${R}" fill="none" stroke="${parts[i][1]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 2)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 85 85)"/>`; off += len; });
+  if (!tanks.length) g = `<circle cx="85" cy="85" r="${R}" fill="none" stroke="var(--line)" stroke-width="22"/>`;
+  el.innerHTML = `<svg viewBox="0 0 170 170">${g}</svg><div class="mid"><b>${tanks.length}</b><span class="mute small">tanker</span></div>`;
+  $('#donutLeg').innerHTML = parts.map((p, i) => `<span><i style="background:${p[1]}"></i>${p[0]}<b>${cnt[i]}</b></span>`).join('');
+}
+function drawLocs() {
+  const rows = sortLocs().map(l => [l, S.tanks.filter(t => t.locationId === l.id).length]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
+  const mx = Math.max(1, ...rows.map(r => r[1]));
+  $('#bLoc').innerHTML = rows.length ? rows.map(([l, n]) => `<div class="bar c-${l.type}"><span title="${esc(l.name)}">${esc(l.name)}</span><i style="width:${Math.max(4, n / mx * 100)}%"></i><span>${n}</span></div>`).join('') : '<div class="mute">Kayıt yok.</div>';
+}
+let rT = 0; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (ME && location.hash === '#rapor') renderReport(); }, 200); });
+addEventListener('hashchange', () => { if (location.hash === '#rapor') setTimeout(renderReport, 30); });
 function renderReport() {
   const per = +$('#rPer').value || 30, from = Date.now() - per * 864e5, as = S.acts.filter(a => a.at >= from);
   const mvs = as.filter(a => a.kind === 'move'), dl = mvs.filter(a => locBy(a.to)?.type === 'musteri'), ws = as.filter(a => a.kind === 'wash');
   $('#kpis').innerHTML = [[dl.length, 'teslimat'], [ws.length, 'yıkama'], [mvs.length, 'hareket'], [new Set(mvs.map(a => a.tankId)).size, 'aktif araç'], [S.tanks.filter(ready).length, 'hazır tanker']].map(([n, l]) => `<div class="kpi"><b>${n}</b>${l}</div>`).join('');
-  const nd = Math.min(per, 60), cnt = Array(nd).fill(0), t0 = dayNum(todayStr());
-  mvs.forEach(a => { const i = nd - 1 - (t0 - dayNum(ymd(new Date(a.at)))); if (i >= 0 && i < nd) cnt[i]++; });
-  const mx = Math.max(1, ...cnt);
-  $('#spark').innerHTML = cnt.map((c, i) => `<i style="height:${c / mx * 100}%" title="${fmtD(ymd(new Date(Date.now() - (nd - 1 - i) * 864e5)))}: ${c}"></i>`).join('');
+  drawDaily(per, as); drawDonut(); drawLocs();
   const mc = {}, mw = {}, mvh = {}, mu = {};
   dl.forEach(a => { const k = a.toName || locName(a.to); mc[k] = (mc[k] || 0) + 1; });
   ws.forEach(a => { const k = a.place || 'Belirtilmemiş'; mw[k] = (mw[k] || 0) + 1; });
@@ -271,12 +308,13 @@ function renderUsers() {
 }
 
 /* ================= seri numarası kutusu ================= */
+const score = (t, nq) => { const s = norm(t.serial); return (s === nq ? 8 : 0) + (s.startsWith(nq) ? 4 : 0) + (s.endsWith(nq) ? 2 : 0) + (t.type === 'Tanker' ? 1 : 0); };
 const AC = (() => {
   const inp = $('#ser'), ul = $('#serL'); let items = [], hi = 0;
   const show = () => {
     const qq = up(inp.value), nq = norm(qq);
     items = S.tanks.filter(t => !qq || up(t.serial).includes(qq) || (nq && norm(t.serial).includes(nq)))
-      .sort((a, b) => (norm(b.serial).startsWith(nq) - norm(a.serial).startsWith(nq)) || a.serial.localeCompare(b.serial, 'tr')).slice(0, 8);
+      .sort((a, b) => score(b, nq) - score(a, nq) || a.serial.localeCompare(b.serial, 'tr')).slice(0, 8);
     let h = items.map((t, i) => `<li data-i="${i}" class="${i === hi ? 'hi' : ''}"><b>${esc(t.serial)}</b><span>${esc(t.type)} · ${esc(locName(t.locationId))}</span></li>`).join('');
     if (qq && !S.tanks.some(t => norm(t.serial) === nq)) h += `<li data-new="1" class="new">+ Yeni araç kaydet: ${esc(inp.value.trim())}</li>`;
     ul.innerHTML = h; ul.hidden = !h;
@@ -298,69 +336,59 @@ const AC = (() => {
 
 function findSerial(text) {
   const nt = norm(text); if (!nt) return null;
-  let best = null, bd = 9;
+  let best = null, bd = 9, tie = false;
   for (const t of S.tanks) {
     const ns = norm(t.serial); if (ns.length < 3) continue;
     if (nt.includes(ns)) return t;
     const L = ns.length, tol = L <= 5 ? 1 : 2;
     for (let i = 0; i + L - 1 <= nt.length; i++) {
-      for (const w of [L - 1, L, L + 1]) { if (w < 3 || i + w > nt.length) continue; const d = lev(nt.slice(i, i + w), ns); if (d <= tol && d < bd) { bd = d; best = t; } }
+      for (const w of [L - 1, L, L + 1]) { if (w < 3 || i + w > nt.length) continue; const d = lev(nt.slice(i, i + w), ns); if (d > tol) continue;
+        if (d < bd) { bd = d; best = t; tie = false; } else if (d === bd && best !== t) tie = true; }
     }
   }
-  return best;
+  return tie ? null : best;
 }
-
-/* ================= QR ================= */
-async function decodeQRFromBlob(f) {
-  await load(LIB.jsqr);
-  const b = await createImageBitmap(f); const s = Math.min(1, 1400 / Math.max(b.width, b.height));
-  const c = document.createElement('canvas'); c.width = Math.round(b.width * s); c.height = Math.round(b.height * s);
-  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, c.width, c.height);
-  const d = x.getImageData(0, 0, c.width, c.height); const r = jsQR(d.data, d.width, d.height);
-  return r ? r.data : null;
-}
-function handleCode(code) {
-  const raw = String(code || '').trim(), ser = raw.startsWith('TT:') ? raw.slice(3) : raw;
-  const t = S.tanks.find(x => norm(x.serial) === norm(ser)) || findSerial(ser);
-  if (t) { location.hash = '#hareket'; AC.pick(t); toast('QR okundu: ' + t.serial); }
-  else { location.hash = '#hareket'; AC.typed(ser); toast('Bu kod kayıtlı değil: ' + ser); }
-}
-let qrStop = null;
-$('#qrB').onclick = async () => {
-  openSheet(`<h2>QR tara</h2><p class="mute small">Aracın üzerindeki QR etiketini çerçeveye getirin.</p><div class="video"><video id="qrV" playsinline muted></video><div class="frame"></div></div><p class="mute small" id="qrMsg">Kamera açılıyor…</p>`, () => qrStop?.());
-  try {
-    await load(LIB.jsqr);
-    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
-    const v = $('#qrV'); v.srcObject = st; await v.play(); $('#qrMsg').textContent = 'Taranıyor…';
-    const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
-    const det = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
-    let alive = true; qrStop = () => { alive = false; st.getTracks().forEach(t => t.stop()); };
-    const tick = async () => {
-      if (!alive) return;
-      if (v.videoWidth) {
-        let code = null;
-        if (det) { try { const r = await det.detect(v); code = r[0]?.rawValue || null; } catch (e) {} }
-        if (!code) { c.width = v.videoWidth / 2; c.height = v.videoHeight / 2; x.drawImage(v, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height); code = jsQR(d.data, d.width, d.height)?.data || null; }
-        if (code) { qrStop(); closeSheet(); handleCode(code); return; }
-      }
-      setTimeout(tick, 180);
-    };
-    tick();
-  } catch (e) { $('#qrMsg').textContent = 'Kamera açılamadı. Tarayıcıya kamera izni verin ya da 📷 düğmesiyle fotoğraf çekin.'; }
-};
 
 /* ================= OCR (telefonda, internete gönderilmez) ================= */
 let ocrWorkers = {};
+function binarize(bmp) {
+  // yerel (uyarlamalı) eşikleme: renkli plaka/zemin üstündeki yazıyı ayırır
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  const W = c.width = Math.round(bmp.width * s), H = c.height = Math.round(bmp.height * s);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H), p = d.data, g = new Float64Array(W * H), I = new Float64Array((W + 1) * (H + 1));
+  for (let k = 0, q = 0; k < p.length; k += 4, q++) g[q] = .299 * p[k] + .587 * p[k + 1] + .114 * p[k + 2];
+  for (let yy = 0; yy < H; yy++) { let row = 0; for (let xx = 0; xx < W; xx++) { row += g[yy * W + xx]; I[(yy + 1) * (W + 1) + xx + 1] = I[yy * (W + 1) + xx + 1] + row; } }
+  const r = Math.max(8, Math.round(Math.max(W, H) / 24));
+  for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+    const x0 = Math.max(0, xx - r), x1 = Math.min(W, xx + r + 1), y0 = Math.max(0, yy - r), y1 = Math.min(H, yy + r + 1);
+    const mean = (I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+    const v = g[yy * W + xx] < mean * .82 ? 0 : 255, k = (yy * W + xx) * 4; p[k] = p[k + 1] = p[k + 2] = v;
+  }
+  x.putImageData(d, 0, 0); return c;
+}
 async function ocr(file, langs, onProg, opts) {
   await load(LIB.tess);
   const key = langs + (opts ? 'w' : '');
   if (!ocrWorkers[key]) {
-    ocrWorkers[key] = Tesseract.createWorker(langs.split('+'), 1, { logger: m => { if (m.status && typeof m.progress === 'number') onProg?.(m.status, m.progress); } });
+    const abs = x => new URL(x, location.href).href;
+    ocrWorkers[key] = Tesseract.createWorker(langs.split('+'), 1, { workerPath: abs('vendor/ocr/worker.min.js'), corePath: abs('vendor/ocr/'), langPath: abs('vendor/ocr/lang'), gzip: true,
+      logger: m => { if (m.status && typeof m.progress === 'number') onProg?.(m.status, m.progress); } });
+    ocrWorkers[key].catch(() => { delete ocrWorkers[key]; });
   }
   const w = await ocrWorkers[key];
-  if (opts) await w.setParameters(opts);
-  const img = await shrink(file, 1800, .92);
-  const { data } = await w.recognize(img);
+  if (opts) {
+    // seri no: birkaç okuma yöntemi sırayla denenir, kayıtlı bir araca uyan ilk sonuç alınır
+    const bmp = await createImageBitmap(file), bin = binarize(bmp), orig = await shrink(file, 1800, .92);
+    let all = '';
+    for (const [img, psm] of [[bin, '12'], [bin, '11'], [orig, '12'], [orig, '11'], [bin, '6']]) {
+      await w.setParameters({ ...opts, tessedit_pageseg_mode: psm });
+      const t = (await w.recognize(img)).data.text || ''; all += '\n' + t;
+      if (findSerial(t)) return t;
+    }
+    return all;
+  }
+  const { data } = await w.recognize(await shrink(file, 1800, .92));
   return data.text || '';
 }
 function progUI(el) {
@@ -372,14 +400,12 @@ $('#scanF').addEventListener('change', async () => {
   const f = $('#scanF').files[0]; $('#scanF').value = ''; if (!f) return;
   const c = $('#cur'); c.className = 'cur'; const prog = progUI(c);
   try {
-    const qr = await decodeQRFromBlob(f).catch(() => null);
-    if (qr) { handleCode(qr); return; }
-    const text = await ocr(f, 'eng', prog, { tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/ ' });
+    const text = await ocr(f, 'eng', prog, { tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/ ', tessedit_pageseg_mode: '11' });
     const m = findSerial(text);
     if (m) { AC.pick(m); toast('Okundu: ' + m.serial + ' — kontrol edin'); return; }
     const tok = (text.toUpperCase().match(/[A-Z0-9][A-Z0-9 -]{2,16}[A-Z0-9]/g) || []).map(s => s.trim()).filter(s => /\d/.test(s)).sort((a, b) => norm(b).length - norm(a).length)[0];
     renderCur();
-    if (tok) { AC.typed(tok); toast('Okunan: ' + tok + ' (kayıtlı değil)'); } else toast('Numara okunamadı. Daha yakından ve düz çekin ya da elle yazın.');
+    if (tok) { AC.typed(tok); toast('Okunan: ' + tok + ' — listeden doğru aracı seçin'); } else toast('Numara okunamadı. Daha yakından ve düz çekin ya da elle yazın.');
   } catch (e) { console.error(e); renderCur(); toast(e.message || 'Okuma başarısız oldu.'); }
 });
 function parseDates(text) {
@@ -501,7 +527,7 @@ async function openTank(id) {
    ${t.note ? `<dt>Not</dt><dd>${esc(t.note)}</dd>` : ''}<dt>Güncelleme</dt><dd>${t.updatedAt ? fmtT(t.updatedAt) : '—'}</dd></dl>
    ${t.lastWash?.photo ? `<img class="photo" alt="Son yıkama fişi" data-photo="${esc(t.lastWash.photo)}">` : ''}
    <div id="dHitch" class="mt8"></div>
-   <div class="act"><button class="pri" id="dMove">Taşı</button>${t.type === 'Tanker' ? '<button id="dWash">Fiş ekle</button>' : ''}<button id="dQR">QR etiket</button><button id="dEdit">Düzenle</button>${isAdmin() ? '<button id="dDel">Sil</button>' : ''}</div>
+   <div class="act"><button class="pri" id="dMove">Taşı</button>${t.type === 'Tanker' ? '<button id="dWash">Fiş ekle</button>' : ''}<button id="dEdit">Düzenle</button>${isAdmin() ? '<button id="dDel">Sil</button>' : ''}</div>
    <div class="gal" id="dGal"></div>
    <h3>Geçmiş</h3><div class="feed" id="dHist">${S.acts.filter(a => a.tankId === t.id).slice(0, 40).map(a => `<div>${actLine(a)}</div>`).join('') || '<div class="mute">Kayıt yok.</div>'}</div>`);
   const gal = S.acts.filter(a => a.tankId === t.id && a.photo).slice(0, 12);
@@ -527,7 +553,6 @@ async function openTank(id) {
   }
   const go = m => { closeSheet(); location.hash = '#hareket'; setMode(m); AC.pick(t); };
   $('#dMove').onclick = () => go('move'); if ($('#dWash')) $('#dWash').onclick = () => go('wash');
-  $('#dQR').onclick = () => printLabels([t]);
   $('#dEdit').onclick = () => openAdd('', t);
   if ($('#dDel')) $('#dDel').onclick = ev => { const b = ev.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Emin misiniz? Tekrar dokunun'; b.style.color = 'var(--bad)'; return; }
     busy(b, async () => { await q(sb.from('vehicles').delete().eq('id', t.id)); closeSheet(); toast(t.serial + ' silindi'); await reload('vehicles', 'acts'); }); };
@@ -537,19 +562,6 @@ document.addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) { openTank(o.dataset.open); return; }
   const p = e.target.closest('[data-ph]'); if (p) { e.preventDefault(); openPhoto(p.dataset.ph); }
 });
-
-/* ================= QR etiket ================= */
-async function printLabels(list) {
-  if (!list.length) return toast('Etiket basılacak araç yok.');
-  await load(LIB.qrgen);
-  const box = $('#labels');
-  box.innerHTML = list.map(t => { const g = qrcode(0, 'M'); g.addData('TT:' + t.serial); g.make();
-    return `<div class="lbl">${g.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}<b>${esc(t.serial)}</b><small>${esc(t.type)}${S.set.company ? ' · ' + esc(S.set.company) : ''}</small></div>`; }).join('');
-  openSheet(`<h2>QR etiketleri</h2><p class="mute">${list.length} etiket hazır. Yazdır'a basın; A4 kağıda 3 sütun basılır. Etiketi aracın görünür bir yerine yapıştırın, sonra Hareket ekranındaki <b>QR</b> düğmesiyle okutun.</p>
-    <div class="act"><button class="pri" id="lblPrint">Yazdır</button></div><div class="labels" style="padding:0;margin-top:14px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${box.innerHTML}</div>`);
-  $('#lblPrint').onclick = () => window.print();
-}
-$('#lblB').onclick = () => printLabels(filtered());
 
 /* ================= Excel ================= */
 $('#expB').onclick = async () => {
@@ -621,7 +633,7 @@ $('#pwSave').onclick = e => busy(e.currentTarget, async () => {
 $('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 $('#meBtn').onclick = () => { location.hash = '#ayarlar'; };
 $('#nuSave').onclick = e => busy(e.currentTarget, async () => {
-  const u = $('#nuUser').value.trim().toLowerCase(), p = $('#nuPass').value, n = $('#nuName').value.trim();
+  const u = userKey($('#nuUser').value), p = $('#nuPass').value, n = $('#nuName').value.trim();
   if (!/^[a-z0-9._-]{3,30}$/.test(u)) return toast('Kullanıcı adı 3-30 karakter: küçük harf, rakam, nokta, tire (Türkçe karakter yok).');
   if (p.length < 6) return toast('Şifre en az 6 karakter olmalı.');
   await q(sb.rpc('admin_create_user', { p_username: u, p_password: p, p_full_name: n, p_role: $('#nuRole').value }));
@@ -685,7 +697,8 @@ function answer(qs) {
 function ask() { const v = $('#askQ').value.trim(); if (!v) return; const out = $('#askA'); out.hidden = false; out.innerHTML = answer(v); }
 
 /* ================= giriş ================= */
-const toEmail = u => u.trim().toLowerCase() + '@' + DOMAIN;
+const userKey = u => String(u || '').trim().toLocaleLowerCase('tr').replace(/[ğüşıöç]/g, c => ({ ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' }[c])).replace(/\s+/g, '');
+const toEmail = u => userKey(u) + '@' + DOMAIN;
 $('#lgEye').onclick = () => { const i = $('#lgP'); i.type = i.type === 'password' ? 'text' : 'password'; };
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault(); const b = $('#lgBtn'), er = $('#lgErr'); er.hidden = true;
