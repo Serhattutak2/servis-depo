@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=2">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 
@@ -78,6 +78,7 @@
   <a href="#hareket" data-v="hareket"><svg viewBox="0 0 24 24"><path d="M3 12h13M12 6l6 6-6 6"/></svg><span>Hareket</span></a>
   <a href="#araclar" data-v="araclar"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="9" rx="4"/><path d="M17 10h3l2 3v3h-5M7 19a1.5 1.5 0 1 0 0-.1M18 19a1.5 1.5 0 1 0 0-.1"/></svg><span>Araçlar</span></a>
   <a href="#uyarilar" data-v="uyarilar"><svg viewBox="0 0 24 24"><path d="M12 3l9 16H3zM12 10v4M12 17v.5"/></svg><span>Uyarılar</span><b class="n" id="alertN" hidden></b></a>
+  <a href="#harcirah" data-v="harcirah"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/></svg><span>Harcırah</span></a>
   <a href="#rapor" data-v="rapor"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Rapor</span></a>
   <a href="#ayarlar" data-v="ayarlar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Ayarlar</span></a>
 </nav>
@@ -163,6 +164,69 @@
  </div>
 </section>
 
+<!-- HARCIRAH -->
+<section class="view" id="v-harcirah" hidden>
+ <div class="grid2">
+  <div>
+   <div class="card">
+    <h2>Harcırah yaz</h2>
+    <div class="seg"><button id="hfOne" aria-pressed="true">Tek tek</button><button id="hfMany" aria-pressed="false">Toplu yapıştır</button></div>
+    <div id="hOne">
+     <div class="two">
+      <div><label for="hDay">Tarih</label><input type="date" id="hDay"></div>
+      <div><label for="hNo">Hareket no</label><input id="hNo" inputmode="numeric" placeholder="ör. 4658332"></div>
+     </div>
+     <label for="hDrv">Şoför adı soyadı</label><input id="hDrv" list="drvList" autocapitalize="characters" placeholder="Yazmaya başlayın">
+     <div class="two">
+      <div><label for="hFrom">Nereden</label><input id="hFrom" list="placeList" placeholder="ör. Kocaeli"></div>
+      <div><label for="hTo">Nereye</label><input id="hTo" list="placeList" placeholder="ör. İzmir Torbalı"></div>
+     </div>
+     <div class="chips mt8" id="hSug"></div>
+     <div class="two">
+      <div><label for="hAmt">Tutar (TL)</label><input id="hAmt" type="number" inputmode="decimal" min="0" step="10"></div>
+      <div><label for="hType">Türü</label><select id="hType"><option>HARCIRAH</option><option>HARİCİ</option><option>TEŞVİK%10</option><option>TEŞVİK%20</option></select></div>
+     </div>
+     <label for="hNote">Açıklama (isteğe bağlı)</label><input id="hNote" placeholder="ör. İşine ek 2 gün bekleme">
+     <div class="act"><button class="pri" id="hSave">Kaydet</button></div>
+    </div>
+    <div id="hMany" hidden>
+     <p class="mute small">Her satıra bir iş yazın: <b>şoför, nereden - nereye, hareket no</b>. Sıra önemli değil. Tutarlar tablodan otomatik bulunur, kaydetmeden önce kontrol edersiniz.</p>
+     <label for="hDay2">Tarih</label><input type="date" id="hDay2">
+     <textarea id="hPaste" rows="6" placeholder="Muhsin Meletli, Kocaeli - İzmir Torbalı, 4658332&#10;Rahman Mutlu, Gebze - Ankara, 4658340"></textarea>
+     <div class="act"><button id="hParse">Tutarları bul</button></div>
+     <div id="hPrev"></div>
+    </div>
+   </div>
+   <div class="card" id="hRatesCard">
+    <div class="rowBetween"><h2>Harcırah tablosu</h2><span class="mute small" id="hRateN"></span></div>
+    <input id="hRq" type="search" placeholder="Yer ara (ör. İzmir, yıkama, Barry)">
+    <div class="list mt8" id="hRates"></div>
+    <div class="act" id="hRateAdm" hidden><button id="hRateAdd">+ Yer ekle</button><button id="hRateImp">Excel'den tablo yükle</button></div>
+   </div>
+  </div>
+  <div>
+   <div class="card">
+    <div class="rowBetween"><h2>Günlük liste</h2>
+     <div class="dayNav"><button id="hPrevD" aria-label="Önceki gün">‹</button><input type="date" id="hView"><button id="hNextD" aria-label="Sonraki gün">›</button></div>
+    </div>
+    <div class="kpis" id="hKpi"></div>
+    <div class="list mt8" id="hList"></div>
+    <div class="act"><button class="pri" id="hXday">Bu günü Excel indir</button></div>
+   </div>
+   <div class="card">
+    <h2>Tarih aralığı Excel</h2>
+    <p class="mute small sub">Ay sonu veya istediğiniz aralık için tek dosya. Sütunlar ödeme tablonuzdaki LİSTESİ sayfasıyla aynı sıradadır.</p>
+    <div class="two">
+     <div><label for="hR1">Başlangıç</label><input type="date" id="hR1"></div>
+     <div><label for="hR2">Bitiş</label><input type="date" id="hR2"></div>
+    </div>
+    <div class="act"><button id="hXrange">Excel indir</button></div>
+   </div>
+  </div>
+ </div>
+ <datalist id="drvList"></datalist><datalist id="placeList"></datalist>
+</section>
+
 <!-- RAPOR -->
 <section class="view" id="v-rapor" hidden>
  <div class="card">
@@ -243,6 +307,6 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

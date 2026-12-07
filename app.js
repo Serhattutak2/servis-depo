@@ -16,7 +16,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPES = { musteri: 'Müşteri', depo: 'Depo', yikama: 'Yıkama noktası' };
 const STATES = ['Dolu', 'Boş', 'Kirli', 'Temiz'];
-const S = { locs: [], tanks: [], acts: [], users: [], set: { wash_days: 3, cust_days: 7, company: '' } };
+const S = { locs: [], tanks: [], acts: [], users: [], rates: [], drivers: [], har: [], set: { wash_days: 3, cust_days: 7, company: '' } };
 let ME = null, LIMIT = 3, CUST = 7;
 let mode = 'move', selTank = null, selLoc = null, selState = '', washFile = null, movePhoto = null, editLoc = null;
 
@@ -85,6 +85,9 @@ const loaders = {
   acts: async () => { S.acts = (await q(sb.from('acts').select('*').order('at', { ascending: false }).limit(2000))).map(ma); },
   settings: async () => { const s = await q(sb.from('settings').select('*').eq('id', 1).maybeSingle()); if (s) S.set = s; LIMIT = +S.set.wash_days || 3; CUST = +S.set.cust_days || 7; },
   profiles: async () => { S.users = await q(sb.from('profiles').select('*').order('username')); },
+  rates: async () => { S.rates = await q(sb.from('harcirah_rates').select('*').order('sort')); },
+  drivers: async () => { S.drivers = await q(sb.from('drivers').select('*').order('name')); },
+  har: async () => { S.har = await q(sb.from('harcirah').select('*').eq('day', HV()).order('at')); },
 };
 async function reload(...names) {
   try { await Promise.all(names.map(n => loaders[n]())); sys(''); render(); }
@@ -97,9 +100,12 @@ function subscribe() {
   channel?.unsubscribe();
   channel = sb.channel('tt-db');
   for (const t of ['vehicles', 'acts', 'locations', 'settings']) channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => soon(t));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'harcirah' }, () => soon('har'));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'harcirah_rates' }, () => soon('rates'));
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'drivers' }, () => soon('drivers'));
   channel.subscribe();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && ME) reload('vehicles', 'acts', 'locations', 'settings'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ME) reload('vehicles', 'acts', 'locations', 'settings', 'har'); });
 
 /* ================= fotoğraf ================= */
 async function shrink(f, max = 1600, qual = .82) {
@@ -126,7 +132,7 @@ function hydrate(root = document) { root.querySelectorAll('img[data-photo]:not([
 function thumb(el, f, empty) { if (f) { el.innerHTML = ''; const i = document.createElement('img'); i.src = URL.createObjectURL(f); el.append(i); } else el.innerHTML = '<span>' + empty + '</span>'; }
 
 /* ================= görünümler ================= */
-const VIEWS = ['hareket', 'araclar', 'uyarilar', 'rapor', 'ayarlar'];
+const VIEWS = ['hareket', 'araclar', 'uyarilar', 'harcirah', 'rapor', 'ayarlar'];
 function route() {
   const v = (location.hash || '#hareket').slice(1), ok = VIEWS.includes(v) ? v : 'hareket';
   document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'v-' + ok);
@@ -143,7 +149,7 @@ function render() {
   $('#company').textContent = S.set.company || 'Tanker ve çekici takip';
   $('#wRule').textContent = `Fiş tarihinden itibaren ${LIMIT} gün geçerse tanker Uyarılar'a düşer.`;
   $('#aRule').textContent = `Fişi ${LIMIT} günü geçen veya son gününde olan, teslimattan dönüp yıkanmayan tankerler ve müşteride ${CUST} günden uzun kalan araçlar.`;
-  renderCur(); renderLocChips(); renderReady(); renderBoard(); renderRecent(); renderTanks(); renderAlerts(alerts); renderReport(); renderLocs(); renderPlaces(); renderSettings(); renderUsers();
+  renderCur(); renderLocChips(); renderReady(); renderBoard(); renderRecent(); renderTanks(); renderAlerts(alerts); renderReport(); renderLocs(); renderPlaces(); renderSettings(); renderUsers(); renderHar();
 }
 
 function renderCur() {
@@ -696,6 +702,281 @@ function answer(qs) {
 }
 function ask() { const v = $('#askQ').value.trim(); if (!v) return; const out = $('#askA'); out.hidden = false; out.innerHTML = answer(v); }
 
+/* ================= harcırah ================= */
+let hView = todayStr(), hRate = null, hDupOk = '', hBatch = [];
+function HV() { return hView; }
+const HTYPES = ['HARCIRAH', 'HARİCİ', 'TEŞVİK%10', 'TEŞVİK%20'];
+const KIND = { il: 'Gidilen yer', ek: 'Ek ödeme', barry: 'Barry çikolata' };
+const tl = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('tr-TR') + ' TL';
+const fold = s => up(s).replace(/[İ]/g, 'I').replace(/Ş/g, 'S').replace(/Ğ/g, 'G').replace(/Ü/g, 'U').replace(/Ö/g, 'O').replace(/Ç/g, 'C');
+const toks = s => fold(s).split(/[^A-Z0-9]+/).filter(w => w.length >= 3);
+const STOP = new Set(['IST', 'YAKASI', 'FARKI', 'ICIN', 'OLAN', 'YERLER', 'SONRASI', 'OLUP', 'CIKISLI', 'ILI', 'BARRY', 'GAR', 'DAHIL']);
+const dayAdd = (s, n) => { const [y, m, d] = s.split('-').map(Number); return ymd(new Date(y, m - 1, d + n)); };
+const shortName = n => String(n).replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
+function rateScore(r, qt) {
+  const nt = toks(r.name).filter(w => !STOP.has(w)), at = toks(r.aliases || '');
+  let sc = 0; const used = new Set();
+  for (const w of qt) {
+    const hitN = nt.find(x => x === w || (w.length >= 4 && x.startsWith(w)) || (x.length >= 4 && w.startsWith(x)));
+    if (hitN) { sc += 2; used.add(hitN); continue; }
+    if (at.some(x => x === w || (w.length >= 4 && x.startsWith(w)))) sc += 2;
+  }
+  if (!sc) return 0;
+  const barry = r.kind === 'barry' && !qt.some(w => w === 'BARRY' || w.startsWith('CIKOLATA')) ? 1.5 : 0;
+  return sc - 0.3 * nt.filter(x => !used.has(x)).length + (r.kind === 'il' ? 0.2 : 0) - barry;
+}
+function matchRates(text, n = 5) {
+  const qt = toks(text); if (!qt.length) return [];
+  return S.rates.map(r => [r, rateScore(r, qt)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].sort - b[0].sort).slice(0, n).map(x => x[0]);
+}
+function matchDriver(text) {
+  const t = fold(text); let best = null, bs = 0;
+  for (const d of S.drivers) {
+    const parts = toks(d.name); if (!parts.length) continue;
+    const hit = parts.filter(p => new RegExp('(^|[^A-Z0-9])' + p + '([^A-Z0-9]|$)').test(t)).length;
+    const sc = hit === parts.length ? 10 + parts.length : hit >= 2 ? hit : 0;
+    if (sc > bs) { bs = sc; best = d; }
+  }
+  return best;
+}
+
+function harInit() {
+  $('#hDay').value = $('#hDay2').value = todayStr(); $('#hView').value = hView;
+  const d = new Date(); $('#hR1').value = ymd(new Date(d.getFullYear(), d.getMonth(), 1)); $('#hR2').value = todayStr();
+}
+function renderHar() {
+  if (!ME) return;
+  $('#drvList').innerHTML = S.drivers.filter(d => d.active).map(d => `<option value="${esc(d.name)}">`).join('');
+  const pl = new Set([...S.locs.map(l => l.name), ...S.rates.filter(r => r.kind === 'il').map(r => shortName(r.name)), 'Kocaeli', 'Gebze', 'Dilovası']);
+  $('#placeList').innerHTML = [...pl].map(n => `<option value="${esc(n)}">`).join('');
+  $('#hRateAdm').hidden = !isAdmin();
+  renderSug(); renderHarList(); renderRates();
+}
+function renderSug() {
+  const box = $('#hSug'), to = $('#hTo').value.trim();
+  if (!to) { box.innerHTML = ''; return; }
+  const ms = matchRates(to);
+  if (!ms.length) { box.innerHTML = '<span class="mute small">Tabloda bulunamadı. Tutarı elle yazın ya da tabloya yer ekleyin.</span>'; return; }
+  box.innerHTML = ms.map(r => `<button data-rid="${esc(r.id)}" aria-pressed="${hRate?.id === r.id}" title="${esc(r.name)}">${esc(shortName(r.name).slice(0, 48))}<small>${tl(r.amount)}</small></button>`).join('');
+}
+function pickRate(r) {
+  hRate = r; $('#hAmt').value = r ? r.amount : '';
+  if (r) $('#hType').value = r.kind === 'ek' ? 'HARİCİ' : 'HARCIRAH';
+  renderSug();
+}
+$('#hTo').addEventListener('input', () => { const m = matchRates($('#hTo').value)[0] || null; pickRate(m); });
+$('#hSug').addEventListener('click', e => { const b = e.target.closest('[data-rid]'); if (b) pickRate(S.rates.find(r => r.id === b.dataset.rid)); });
+$('#hAmt').addEventListener('input', () => { if (hRate && +$('#hAmt').value !== +hRate.amount) { hRate = null; renderSug(); } });
+$('#hNo').addEventListener('input', () => { hDupOk = ''; });
+const setHf = m => { $('#hfOne').setAttribute('aria-pressed', m === 1); $('#hfMany').setAttribute('aria-pressed', m === 2); $('#hOne').hidden = m !== 1; $('#hMany').hidden = m !== 2; };
+$('#hfOne').onclick = () => setHf(1); $('#hfMany').onclick = () => setHf(2);
+
+async function ensureDriver(name) {
+  if (S.drivers.some(d => up(d.name) === name)) return;
+  try { await q(sb.from('drivers').insert({ name })); S.drivers.push({ name, active: true }); } catch (e) { /* zaten var */ }
+}
+async function dupOf(no) {
+  if (!no) return null;
+  const r = await q(sb.from('harcirah').select('day,driver,amount,type').eq('shipment_no', no).limit(1));
+  return r[0] || null;
+}
+$('#hSave').onclick = e => busy(e.currentTarget, async () => {
+  const day = $('#hDay').value, no = $('#hNo').value.trim(), drv = up($('#hDrv').value).replace(/\s+/g, ' '), amt = +$('#hAmt').value, type = $('#hType').value;
+  if (!day) return toast('Tarihi seçin.'); if (!drv) return toast('Şoförün adını soyadını yazın.');
+  if (!(amt > 0)) return toast('Tutar bulunamadı. Nereye kısmını kontrol edin ya da tutarı elle yazın.');
+  if (no && hDupOk !== no) { const d = await dupOf(no); if (d) { hDupOk = no; return toast(`Dikkat: ${no} hareket no zaten yazılmış (${fmtD(d.day)}, ${d.driver}, ${tl(d.amount)}). Yine de eklemek için tekrar Kaydet'e basın.`); } }
+  await q(sb.from('harcirah').insert({ day, driver: drv, shipment_no: no, from_place: $('#hFrom').value.trim(), to_place: $('#hTo').value.trim(), rate_name: hRate?.name || '', amount: amt, type, note: $('#hNote').value.trim() }));
+  await ensureDriver(drv);
+  toast(`${drv} · ${tl(amt)} kaydedildi`);
+  $('#hNo').value = $('#hDrv').value = $('#hTo').value = $('#hAmt').value = $('#hNote').value = ''; hRate = null; hDupOk = ''; $('#hType').value = 'HARCIRAH';
+  if (day !== hView) { hView = day; $('#hView').value = day; }
+  await reload('har', 'drivers'); $('#hNo').focus();
+});
+
+/* toplu yapıştır */
+function parseLine(line) {
+  const nm = (line.match(/\d{6,}/g) || []).sort((a, b) => b.length - a.length)[0] || '';
+  let rest = nm ? line.replace(nm, ' ') : line;
+  const d = matchDriver(rest);
+  if (d) { const dt = new Set(toks(d.name)); rest = rest.split(/(\s+|,|;|\t)/).filter(w => !dt.has(fold(w))).join(''); }
+  const tidy = x => x.replace(/[,;\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let driver = d ? d.name : '';
+  if (!d) { const parts = rest.split(/[,;\t]/).map(x => x.trim()).filter(Boolean); if (parts.length >= 2) { driver = up(parts[0]); rest = parts.slice(1).join(', '); } }
+  const seg = rest.split(/\s*(?:→|->|>|–|—|\s-\s|-)\s*/).map(tidy).filter(Boolean);
+  let from = '', to = '';
+  if (seg.length >= 2) { from = seg[0]; to = seg.slice(1).join(' '); } else to = tidy(rest);
+  const r = matchRates(to)[0] || null;
+  return { no: nm, driver, from, to, rate: r, amount: r ? r.amount : '', type: r?.kind === 'ek' ? 'HARİCİ' : 'HARCIRAH', note: '', newDriver: !d };
+}
+function renderBatch() {
+  const box = $('#hPrev');
+  if (!hBatch.length) { box.innerHTML = ''; return; }
+  const tot = hBatch.reduce((a, b) => a + (+b.amount || 0), 0);
+  box.innerHTML = `<table class="prevT"><tr><th>Hareket no</th><th>Şoför</th><th>Güzergah / tablo</th><th>Tutar</th><th>Tür</th><th></th></tr>` +
+    hBatch.map((b, i) => `<tr data-i="${i}"><td><input data-f="no" value="${esc(b.no)}" inputmode="numeric"></td>
+      <td><input data-f="driver" value="${esc(b.driver)}" list="drvList">${b.newDriver && b.driver ? '<div class="mute small">yeni şoför</div>' : ''}${!b.driver ? '<div class="bad small">şoför yok</div>' : ''}</td>
+      <td>${esc(b.from)}${b.from ? ' → ' : ''}${esc(b.to)}<div class="${b.rate ? 'mute' : 'bad'} small">${b.rate ? esc(shortName(b.rate.name)) : 'tabloda yok, tutarı yazın'}</div></td>
+      <td><input data-f="amount" type="number" value="${esc(b.amount)}" style="width:90px"></td>
+      <td><select data-f="type">${HTYPES.map(t => `<option ${t === b.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><button data-rm="${i}" style="min-height:34px">✕</button></td></tr>`).join('') +
+    `</table><p><b>${hBatch.length} iş · toplam ${tl(tot)}</b></p><div class="act"><button class="pri" id="hBatchSave">Hepsini kaydet</button></div>`;
+}
+$('#hParse').onclick = () => {
+  const lines = $('#hPaste').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  if (!lines.length) return toast('Önce işleri yapıştırın.');
+  hBatch = lines.map(parseLine); renderBatch();
+};
+$('#hPrev').addEventListener('input', e => { const f = e.target.dataset.f, tr = e.target.closest('tr'); if (!f || !tr) return; const b = hBatch[+tr.dataset.i]; b[f] = f === 'driver' ? up(e.target.value) : e.target.value; });
+$('#hPrev').addEventListener('click', e => {
+  const rm = e.target.closest('[data-rm]'); if (rm) { hBatch.splice(+rm.dataset.rm, 1); renderBatch(); return; }
+  if (e.target.id === 'hBatchSave') busy(e.target, async () => {
+    const day = $('#hDay2').value; if (!day) return toast('Tarihi seçin.');
+    const bad = hBatch.findIndex(b => !b.driver || !(+b.amount > 0)); if (bad >= 0) return toast(`${bad + 1}. satırda şoför ya da tutar eksik.`);
+    const nos = hBatch.map(b => b.no).filter(Boolean);
+    if (nos.length && !e.target.dataset.sure) { const ex = await q(sb.from('harcirah').select('shipment_no').in('shipment_no', nos));
+      if (ex.length) { e.target.dataset.sure = 1; return toast(`Dikkat: ${ex.map(x => x.shipment_no).join(', ')} zaten yazılmış. Yine de eklemek için tekrar basın.`); } }
+    await q(sb.from('harcirah').insert(hBatch.map(b => ({ day, driver: up(b.driver).replace(/\s+/g, ' '), shipment_no: String(b.no || '').trim(), from_place: b.from, to_place: b.to, rate_name: b.rate?.name || '', amount: +b.amount, type: b.type, note: b.note || '' }))));
+    for (const b of hBatch) await ensureDriver(up(b.driver).replace(/\s+/g, ' '));
+    toast(`${hBatch.length} iş kaydedildi`); hBatch = []; $('#hPaste').value = ''; renderBatch();
+    hView = day; $('#hView').value = day; await reload('har', 'drivers');
+  });
+});
+
+/* günlük liste */
+const canEdit = h => isAdmin() || (h.by === ME.id && dayNum(h.day) >= dayNum(todayStr()) - 1);
+function renderHarList() {
+  const rs = S.har, tot = rs.reduce((a, b) => a + (+b.amount || 0), 0), hc = rs.filter(r => r.type === 'HARCIRAH').reduce((a, b) => a + +b.amount, 0);
+  $('#hKpi').innerHTML = [[rs.length, 'iş'], [new Set(rs.map(r => r.driver)).size, 'şoför'], [tl(hc), 'harcırah'], [tl(tot), 'toplam']].map(([n, l]) => `<div class="kpi"><b style="font-size:26px">${n}</b>${l}</div>`).join('');
+  const cnt = {}; rs.forEach(r => { if (r.shipment_no) cnt[r.shipment_no] = (cnt[r.shipment_no] || 0) + 1; });
+  $('#hList').innerHTML = rs.length ? rs.map(r => `<button class="hrow ${cnt[r.shipment_no] > 1 ? 'warn' : ''}" data-hid="${esc(r.id)}"><span><b>${esc(r.driver)}</b> <span class="mute">${esc(r.shipment_no || 'no yok')}</span></span><span class="amt">${tl(r.amount)}</span>
+    <span class="sub2">${esc(r.from_place)}${r.from_place ? ' → ' : ''}${esc(r.to_place || shortName(r.rate_name))} · ${esc(r.type)}${r.note ? ' · ' + esc(r.note) : ''}${cnt[r.shipment_no] > 1 ? ' · ⚠ aynı hareket no iki kez' : ''}${r.by_name ? ' · ' + esc(r.by_name) : ''}</span></button>`).join('')
+    : `<div class="empty">${fmtD(hView)} için kayıt yok.</div>`;
+}
+const goDay = d => { hView = d; $('#hView').value = d; reload('har'); };
+$('#hView').addEventListener('change', () => { if ($('#hView').value) goDay($('#hView').value); });
+$('#hPrevD').onclick = () => goDay(dayAdd(hView, -1)); $('#hNextD').onclick = () => goDay(dayAdd(hView, 1));
+$('#hList').addEventListener('click', e => {
+  const b = e.target.closest('[data-hid]'); if (!b) return; const h = S.har.find(x => x.id === b.dataset.hid); if (!h) return;
+  const ok = canEdit(h);
+  openSheet(`<h2>${esc(h.driver)}</h2><p class="mute">${fmtD(h.day)} · ${esc(h.from_place)}${h.from_place ? ' → ' : ''}${esc(h.to_place)}${h.rate_name ? '<br>Tablo: ' + esc(h.rate_name) : ''}${h.by_name ? '<br>Yazan: ' + esc(h.by_name) : ''}</p>
+   <label for="eNo">Hareket no</label><input id="eNo" value="${esc(h.shipment_no)}" ${ok ? '' : 'disabled'}>
+   <label for="eDrv">Şoför</label><input id="eDrv" value="${esc(h.driver)}" list="drvList" ${ok ? '' : 'disabled'}>
+   <div class="two"><div><label for="eAmt">Tutar</label><input id="eAmt" type="number" value="${esc(h.amount)}" ${ok ? '' : 'disabled'}></div>
+   <div><label for="eType">Türü</label><select id="eType" ${ok ? '' : 'disabled'}>${HTYPES.map(t => `<option ${t === h.type ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+   <label for="eNote">Açıklama</label><input id="eNote" value="${esc(h.note)}" ${ok ? '' : 'disabled'}>
+   ${ok ? '<div class="act"><button class="pri" id="eSave">Kaydet</button><button id="eDel">Sil</button></div>' : '<p class="mute small">Bu kaydı yalnızca yönetici değiştirebilir.</p>'}`);
+  if (!ok) return;
+  $('#eSave').onclick = ev => busy(ev.currentTarget, async () => {
+    const amt = +$('#eAmt').value; if (!(amt > 0)) return toast('Tutarı kontrol edin.');
+    await q(sb.from('harcirah').update({ shipment_no: $('#eNo').value.trim(), driver: up($('#eDrv').value).replace(/\s+/g, ' '), amount: amt, type: $('#eType').value, note: $('#eNote').value.trim() }).eq('id', h.id));
+    closeSheet(); toast('Güncellendi'); await reload('har');
+  });
+  $('#eDel').onclick = ev => { const x = ev.currentTarget; if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = 'Emin misiniz? Tekrar dokunun'; x.style.color = 'var(--bad)'; return; }
+    busy(x, async () => { await q(sb.from('harcirah').delete().eq('id', h.id)); closeSheet(); toast('Silindi'); await reload('har'); }); };
+});
+
+/* Excel */
+async function harExcel(rows, fname) {
+  if (!rows.length) return toast('Bu tarihlerde kayıt yok.');
+  await load(LIB.xlsx);
+  const head = ['TARİH', 'ADI SOYADI', 'TUTAR', 'TÜRÜ', 'SHIPMENTNO', 'AÇIKLAMA', 'NEREDEN', 'NEREYE'];
+  const data = rows.map(r => {
+    return [dayNum(r.day) + 25569, r.driver, +r.amount, r.type, /^\d+$/.test(r.shipment_no) ? +r.shipment_no : r.shipment_no, r.note || '', r.from_place || '', r.to_place || shortName(r.rate_name)]; });
+  const ws = XLSX.utils.aoa_to_sheet([head, ...data]);
+  for (let i = 0; i < data.length; i++) { const c = ws['A' + (i + 2)]; if (c) { c.z = 'dd\\.mm\\.yyyy'; } const t = ws['C' + (i + 2)]; if (t) t.z = '#,##0'; }
+  ws['!cols'] = [{ wch: 11 }, { wch: 24 }, { wch: 10 }, { wch: 11 }, { wch: 12 }, { wch: 30 }, { wch: 16 }, { wch: 22 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'LİSTESİ');
+  const sum = {}; rows.forEach(r => { const k = r.driver; sum[k] ||= { 'ADI SOYADI': k, 'İŞ': 0, 'HARCIRAH': 0, 'HARİCİ': 0, 'TEŞVİK': 0, 'TOPLAM': 0 }; const s = sum[k]; s['İŞ']++; s[r.type.startsWith('TEŞVİK') ? 'TEŞVİK' : r.type] += +r.amount; s['TOPLAM'] += +r.amount; });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(sum).sort((a, b) => a['ADI SOYADI'].localeCompare(b['ADI SOYADI'], 'tr'))), 'Şoför toplamı');
+  XLSX.writeFile(wb, fname);
+}
+$('#hXday').onclick = e => busy(e.currentTarget, () => harExcel(S.har, `harcirah-${hView}.xlsx`));
+$('#hXrange').onclick = e => busy(e.currentTarget, async () => {
+  const a = $('#hR1').value, b = $('#hR2').value; if (!a || !b || a > b) return toast('Tarih aralığını kontrol edin.');
+  let all = [], from = 0;
+  for (;;) { const r = await q(sb.from('harcirah').select('*').gte('day', a).lte('day', b).order('day').order('at').range(from, from + 999)); all = all.concat(r); if (r.length < 1000) break; from += 1000; }
+  await harExcel(all, `harcirah-${a}_${b}.xlsx`);
+});
+
+/* tablo */
+function renderRates() {
+  const qq = $('#hRq').value.trim(), list = qq ? matchRates(qq, 30).concat(S.rates.filter(r => fold(r.name).includes(fold(qq)))).filter((r, i, a) => a.indexOf(r) === i) : S.rates.filter(r => r.kind === 'il');
+  $('#hRateN').textContent = `${S.rates.length} kalem`;
+  $('#hRates').innerHTML = list.length ? list.slice(0, qq ? 40 : 60).map(r => `<div class="rateRow" ${isAdmin() ? `data-rate="${esc(r.id)}"` : ''}><span>${esc(r.name)}<small>${KIND[r.kind]}${r.aliases ? ' · ' + esc(r.aliases) : ''}</small></span><b>${tl(r.amount)}</b></div>`).join('') + (qq ? '' : '<p class="mute small mt8">Ek ödemeler ve Barry rotaları için arama yapın (ör. “yıkama”, “bekleme”, “Barry Konya”).</p>')
+    : '<div class="empty">Bulunamadı.</div>';
+}
+$('#hRq').addEventListener('input', renderRates);
+function openRate(r) {
+  openSheet(`<h2>${r ? 'Kalemi düzenle' : 'Yeni yer / kalem'}</h2>
+   <label for="rN">Ad</label><input id="rN" value="${esc(r?.name || '')}">
+   <div class="two"><div><label for="rA">Tutar (TL)</label><input id="rA" type="number" value="${esc(r?.amount ?? '')}"></div>
+   <div><label for="rK">Türü</label><select id="rK">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${r?.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+   <label for="rAl">Diğer adları / ilçeler (boşlukla)</label><input id="rAl" value="${esc(r?.aliases || '')}" placeholder="ör. Torbalı Aliağa Kemalpaşa">
+   <p class="mute small">Buraya yazılan ilçe ve semtler “Nereye” kısmında bu kalemi otomatik bulur.</p>
+   <div class="act"><button class="pri" id="rSave">Kaydet</button>${r ? '<button id="rDel">Sil</button>' : ''}</div>`);
+  $('#rSave').onclick = ev => busy(ev.currentTarget, async () => {
+    const row = { name: $('#rN').value.trim(), amount: +$('#rA').value, kind: $('#rK').value, aliases: $('#rAl').value.trim(), updated_at: iso(Date.now()) };
+    if (!row.name || !(row.amount >= 0)) return toast('Ad ve tutar girin.');
+    if (r) await q(sb.from('harcirah_rates').update(row).eq('id', r.id)); else await q(sb.from('harcirah_rates').insert({ ...row, sort: Math.max(0, ...S.rates.map(x => x.sort)) + 1 }));
+    closeSheet(); toast('Tablo güncellendi'); await reload('rates');
+  });
+  if (r) $('#rDel').onclick = ev => { const x = ev.currentTarget; if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = 'Emin misiniz?'; return; }
+    busy(x, async () => { await q(sb.from('harcirah_rates').delete().eq('id', r.id)); closeSheet(); toast('Silindi'); await reload('rates'); }); };
+}
+$('#hRates').addEventListener('click', e => { const b = e.target.closest('[data-rate]'); if (b) openRate(S.rates.find(r => r.id === b.dataset.rate)); });
+$('#hRateAdd').onclick = () => openRate(null);
+
+// Excel'den tablo: ödeme tablosundaki "… HARCIRAH" sayfasının en sağdaki "Yuvarlama dahil" sütunu okunur; ya da iki sütun: Yer · Tutar
+function readRateBook(wb) {
+  const out = [], cl = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const sheets = wb.SheetNames.filter(n => /HARCIRAH/i.test(n) && !/L[İI]STES/i.test(n)).sort((a, b) => (/YEN/i.test(b) ? 1 : 0) - (/YEN/i.test(a) ? 1 : 0) || b.localeCompare(a));
+  for (const sn of sheets) {
+    const ws = wb.Sheets[sn], rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    const hr = rows.findIndex(r => r && r.some(c => /Gidilen Yerler/i.test(cl(c)))); if (hr < 0) continue;
+    const h = rows[hr].map(cl);
+    // blok başlangıçları: "Gidilen Yerler" sütunları ve ek kalem sütunu (başlığı boş, altında metin olan)
+    const starts = h.map((c, i) => /Gidilen Yerler/i.test(c) ? i : -1).filter(i => i >= 0);
+    const nameCol = starts[starts.length - 1];
+    const amtCols = h.map((c, i) => /Yuvarlama/i.test(c) ? i : -1).filter(i => i > nameCol);
+    if (!amtCols.length) continue;
+    // ilk blok: nameCol .. ilk boş başlıklı metin sütunu
+    let extraName = -1;
+    for (let c = amtCols[0] + 1; c < h.length; c++) { if (!h[c] && rows.slice(hr + 1, hr + 12).filter(r => r && typeof r[c] === 'string' && r[c].length > 5).length >= 4) { extraName = c; break; } }
+    const mainAmt = Math.max(...amtCols.filter(c => extraName < 0 || c < extraName));
+    const extraAmt = extraName >= 0 ? Math.max(-1, ...amtCols.filter(c => c > extraName)) : -1;
+    for (let r = hr + 1; r < rows.length; r++) { const row = rows[r] || [];
+      const n = cl(row[nameCol]), a = row[mainAmt]; if (n && typeof a === 'number') out.push({ name: n, amount: a, kind: 'il' });
+      if (extraAmt > 0) { const n2 = cl(row[extraName]), a2 = row[extraAmt]; if (n2 && typeof a2 === 'number' && a2 > 10) out.push({ name: n2, amount: a2, kind: 'ek' }); } }
+    if (out.length) return { sheet: sn, rows: out };
+  }
+  const ws = wb.Sheets[wb.SheetNames[0]], rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true });
+  for (const r of rows) { const n = cl(r?.[0]), a = typeof r?.[1] === 'number' ? r[1] : +String(r?.[1] ?? '').replace(/[^\d,.]/g, '').replace(',', '.'); if (n && a > 0) out.push({ name: n, amount: a, kind: /yıkama|bekleme|liman|yedek|muayene/i.test(n) ? 'ek' : 'il' }); }
+  return { sheet: wb.SheetNames[0], rows: out };
+}
+$('#hRateImp').onclick = () => {
+  openSheet(`<h2>Excel'den tablo yükle</h2><p class="mute">Ödeme tablonuzu (ör. “2026 - HARCIRAH-HARİCİ ÖDEME TABLOSU”) seçin. “YENİ HARCIRAH” sayfasındaki en güncel <b>Zamlı Harcırah (Yuvarlama dahil)</b> sütunu okunur. Aynı isimli yerlerin tutarı güncellenir, yeni yerler eklenir. Başka bir dosya için iki sütun yeterli: <b>Yer · Tutar</b>.</p>
+   <label class="thumbBtn" for="rF" style="min-height:60px">📄 Excel dosyası seç</label><input type="file" id="rF" accept=".xlsx,.xls,.csv" hidden><div id="rPrev"></div>`);
+  let found = null;
+  $('#rF').onchange = async () => {
+    const f = $('#rF').files[0]; if (!f) return; $('#rPrev').innerHTML = '<p class="mute">Okunuyor…</p>';
+    try { await load(LIB.xlsx); found = readRateBook(XLSX.read(await f.arrayBuffer()));
+      if (!found.rows.length) { $('#rPrev').innerHTML = '<p class="bad">Dosyada harcırah tablosu bulunamadı.</p>'; return; }
+      const ch = found.rows.map(x => { const o = S.rates.find(r => fold(r.name) === fold(x.name)); return { ...x, old: o ? +o.amount : null }; });
+      const diff = ch.filter(x => x.old !== x.amount);
+      $('#rPrev').innerHTML = `<p><b>${esc(found.sheet)}</b> sayfasından ${ch.length} kalem okundu. ${diff.length} kalem değişecek.</p>` +
+        (diff.length ? `<table class="prevT"><tr><th>Yer</th><th>Eski</th><th>Yeni</th></tr>${diff.slice(0, 80).map(x => `<tr><td>${esc(x.name)}</td><td>${x.old == null ? '<span class="mute">yeni</span>' : tl(x.old)}</td><td><b>${tl(x.amount)}</b></td></tr>`).join('')}</table><div class="act"><button class="pri" id="rGo">Tabloyu güncelle</button></div>` : '<p class="mute">Tablo zaten güncel.</p>');
+      if (diff.length) $('#rGo').onclick = ev => busy(ev.currentTarget, async () => {
+        let mx = Math.max(0, ...S.rates.map(x => x.sort));
+        for (const x of diff) { const o = S.rates.find(r => fold(r.name) === fold(x.name));
+          if (o) await q(sb.from('harcirah_rates').update({ amount: x.amount, updated_at: iso(Date.now()) }).eq('id', o.id));
+          else await q(sb.from('harcirah_rates').insert({ name: x.name, amount: x.amount, kind: x.kind, sort: ++mx })); }
+        closeSheet(); toast(diff.length + ' kalem güncellendi'); await reload('rates');
+      });
+    } catch (e) { console.error(e); $('#rPrev').innerHTML = '<p class="bad">Dosya okunamadı.</p>'; }
+  };
+};
+
 /* ================= giriş ================= */
 const userKey = u => String(u || '').trim().toLocaleLowerCase('tr').replace(/[ğüşıöç]/g, c => ({ ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' }[c])).replace(/\s+/g, '');
 const toEmail = u => userKey(u) + '@' + DOMAIN;
@@ -723,8 +1004,8 @@ async function start() {
     ME = me;
   } catch (e) { showLogin(); const er = $('#lgErr'); er.textContent = 'Sunucuya ulaşılamadı. İnternetinizi kontrol edin.'; er.hidden = false; return; }
   $('#login').hidden = true; $('#app').hidden = false;
-  route(); renderStates(); setMode('move'); $('#wDate').value = todayStr();
-  await reload('locations', 'vehicles', 'acts', 'settings', 'profiles');
+  route(); renderStates(); setMode('move'); $('#wDate').value = todayStr(); harInit();
+  await reload('locations', 'vehicles', 'acts', 'settings', 'profiles', 'rates', 'drivers', 'har');
   subscribe();
 }
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') { ME = null; showLogin(); } });

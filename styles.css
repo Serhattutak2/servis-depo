@@ -169,3 +169,21 @@ main{padding:16px max(4vw,16px) 60px}
 .bar.c-musteri i{background:linear-gradient(90deg,#ff6a1f,#ff9a5c)}.bar.c-depo i{background:linear-gradient(90deg,#2f7f89,#4fa3ad)}.bar.c-yikama i{background:linear-gradient(90deg,#58b7c2,#8fd3db)}
 .kpi{position:relative;overflow:hidden}
 .kpi::after{content:"";position:absolute;right:-18px;top:-18px;width:60px;height:60px;border-radius:50%;background:var(--acc);opacity:.08}
+
+/* harcırah */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.dayNav{display:flex;gap:6px;align-items:center}
+.dayNav input{width:auto;min-width:150px}
+.dayNav button{min-height:40px;padding:0 12px;font-size:20px;line-height:1}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer;text-align:left;width:100%;font-weight:400}
+.hrow .amt{font-family:"Barlow Condensed";font-size:22px;font-weight:700;white-space:nowrap}
+.hrow .sub2{color:var(--mute);font-size:14px;grid-column:1/-1}
+.hrow.warn{border-color:var(--bad)}
+#hSug button small{opacity:.75;margin-left:6px;font-weight:700}
+.prevT{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+.prevT td,.prevT th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.prevT input,.prevT select{min-height:34px;padding:4px 6px;font-size:14px}
+.prevT .bad{color:var(--bad)}
+.rateRow{display:flex;justify-content:space-between;gap:12px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.rateRow b{white-space:nowrap}.rateRow small{display:block;color:var(--mute)}
+.rateRow[data-rate]{cursor:pointer}
