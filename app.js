@@ -703,7 +703,7 @@ function answer(qs) {
 function ask() { const v = $('#askQ').value.trim(); if (!v) return; const out = $('#askA'); out.hidden = false; out.innerHTML = answer(v); }
 
 /* ================= harcırah ================= */
-let hView = todayStr(), hRate = null, hDupOk = '', hBatch = [];
+let hView = todayStr(), hRate = null, hDupOk = '';
 function HV() { return hView; }
 const HTYPES = ['HARCIRAH', 'HARİCİ', 'TEŞVİK%10', 'TEŞVİK%20'];
 const KIND = { il: 'Gidilen yer', ek: 'Ek ödeme', barry: 'Barry çikolata' };
@@ -742,16 +742,15 @@ function matchDriver(text) {
 }
 
 function harInit() {
-  $('#hDay').value = $('#hDay2').value = todayStr(); $('#hView').value = hView;
-  const d = new Date(); $('#hR1').value = ymd(new Date(d.getFullYear(), d.getMonth(), 1)); $('#hR2').value = todayStr();
+  $('#hDay').value = todayStr(); $('#hView').value = hView;
+  $('#hR1').value = $('#hR2').value = todayStr();
 }
 function renderHar() {
   if (!ME) return;
   $('#drvList').innerHTML = S.drivers.filter(d => d.active).map(d => `<option value="${esc(d.name)}">`).join('');
   const pl = new Set([...S.locs.map(l => l.name), ...S.rates.filter(r => r.kind === 'il').map(r => shortName(r.name)), 'Kocaeli', 'Gebze', 'Dilovası']);
   $('#placeList').innerHTML = [...pl].map(n => `<option value="${esc(n)}">`).join('');
-  $('#hRateAdm').hidden = !isAdmin();
-  renderSug(); renderHarList(); renderRates();
+  renderSug(); renderHarList();
 }
 function renderSug() {
   const box = $('#hSug'), to = $('#hTo').value.trim();
@@ -769,8 +768,6 @@ $('#hTo').addEventListener('input', () => { const m = matchRates($('#hTo').value
 $('#hSug').addEventListener('click', e => { const b = e.target.closest('[data-rid]'); if (b) pickRate(S.rates.find(r => r.id === b.dataset.rid)); });
 $('#hAmt').addEventListener('input', () => { if (hRate && +$('#hAmt').value !== +hRate.amount) { hRate = null; renderSug(); } });
 $('#hNo').addEventListener('input', () => { hDupOk = ''; });
-const setHf = m => { $('#hfOne').setAttribute('aria-pressed', m === 1); $('#hfMany').setAttribute('aria-pressed', m === 2); $('#hOne').hidden = m !== 1; $('#hMany').hidden = m !== 2; };
-$('#hfOne').onclick = () => setHf(1); $('#hfMany').onclick = () => setHf(2);
 
 async function ensureDriver(name) {
   if (S.drivers.some(d => up(d.name) === name)) return;
@@ -794,60 +791,11 @@ $('#hSave').onclick = e => busy(e.currentTarget, async () => {
   await reload('har', 'drivers'); $('#hNo').focus();
 });
 
-/* toplu yapıştır */
-function parseLine(line) {
-  const nm = (line.match(/\d{6,}/g) || []).sort((a, b) => b.length - a.length)[0] || '';
-  let rest = nm ? line.replace(nm, ' ') : line;
-  const d = matchDriver(rest);
-  if (d) { const dt = new Set(toks(d.name)); rest = rest.split(/(\s+|,|;|\t)/).filter(w => !dt.has(fold(w))).join(''); }
-  const tidy = x => x.replace(/[,;\t]+/g, ' ').replace(/\s+/g, ' ').trim();
-  let driver = d ? d.name : '';
-  if (!d) { const parts = rest.split(/[,;\t]/).map(x => x.trim()).filter(Boolean); if (parts.length >= 2) { driver = up(parts[0]); rest = parts.slice(1).join(', '); } }
-  const seg = rest.split(/\s*(?:→|->|>|–|—|\s-\s|-)\s*/).map(tidy).filter(Boolean);
-  let from = '', to = '';
-  if (seg.length >= 2) { from = seg[0]; to = seg.slice(1).join(' '); } else to = tidy(rest);
-  const r = matchRates(to)[0] || null;
-  return { no: nm, driver, from, to, rate: r, amount: r ? r.amount : '', type: r?.kind === 'ek' ? 'HARİCİ' : 'HARCIRAH', note: '', newDriver: !d };
-}
-function renderBatch() {
-  const box = $('#hPrev');
-  if (!hBatch.length) { box.innerHTML = ''; return; }
-  const tot = hBatch.reduce((a, b) => a + (+b.amount || 0), 0);
-  box.innerHTML = `<table class="prevT"><tr><th>Hareket no</th><th>Şoför</th><th>Güzergah / tablo</th><th>Tutar</th><th>Tür</th><th></th></tr>` +
-    hBatch.map((b, i) => `<tr data-i="${i}"><td><input data-f="no" value="${esc(b.no)}" inputmode="numeric"></td>
-      <td><input data-f="driver" value="${esc(b.driver)}" list="drvList">${b.newDriver && b.driver ? '<div class="mute small">yeni şoför</div>' : ''}${!b.driver ? '<div class="bad small">şoför yok</div>' : ''}</td>
-      <td>${esc(b.from)}${b.from ? ' → ' : ''}${esc(b.to)}<div class="${b.rate ? 'mute' : 'bad'} small">${b.rate ? esc(shortName(b.rate.name)) : 'tabloda yok, tutarı yazın'}</div></td>
-      <td><input data-f="amount" type="number" value="${esc(b.amount)}" style="width:90px"></td>
-      <td><select data-f="type">${HTYPES.map(t => `<option ${t === b.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
-      <td><button data-rm="${i}" style="min-height:34px">✕</button></td></tr>`).join('') +
-    `</table><p><b>${hBatch.length} iş · toplam ${tl(tot)}</b></p><div class="act"><button class="pri" id="hBatchSave">Hepsini kaydet</button></div>`;
-}
-$('#hParse').onclick = () => {
-  const lines = $('#hPaste').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-  if (!lines.length) return toast('Önce işleri yapıştırın.');
-  hBatch = lines.map(parseLine); renderBatch();
-};
-$('#hPrev').addEventListener('input', e => { const f = e.target.dataset.f, tr = e.target.closest('tr'); if (!f || !tr) return; const b = hBatch[+tr.dataset.i]; b[f] = f === 'driver' ? up(e.target.value) : e.target.value; });
-$('#hPrev').addEventListener('click', e => {
-  const rm = e.target.closest('[data-rm]'); if (rm) { hBatch.splice(+rm.dataset.rm, 1); renderBatch(); return; }
-  if (e.target.id === 'hBatchSave') busy(e.target, async () => {
-    const day = $('#hDay2').value; if (!day) return toast('Tarihi seçin.');
-    const bad = hBatch.findIndex(b => !b.driver || !(+b.amount > 0)); if (bad >= 0) return toast(`${bad + 1}. satırda şoför ya da tutar eksik.`);
-    const nos = hBatch.map(b => b.no).filter(Boolean);
-    if (nos.length && !e.target.dataset.sure) { const ex = await q(sb.from('harcirah').select('shipment_no').in('shipment_no', nos));
-      if (ex.length) { e.target.dataset.sure = 1; return toast(`Dikkat: ${ex.map(x => x.shipment_no).join(', ')} zaten yazılmış. Yine de eklemek için tekrar basın.`); } }
-    await q(sb.from('harcirah').insert(hBatch.map(b => ({ day, driver: up(b.driver).replace(/\s+/g, ' '), shipment_no: String(b.no || '').trim(), from_place: b.from, to_place: b.to, rate_name: b.rate?.name || '', amount: +b.amount, type: b.type, note: b.note || '' }))));
-    for (const b of hBatch) await ensureDriver(up(b.driver).replace(/\s+/g, ' '));
-    toast(`${hBatch.length} iş kaydedildi`); hBatch = []; $('#hPaste').value = ''; renderBatch();
-    hView = day; $('#hView').value = day; await reload('har', 'drivers');
-  });
-});
-
 /* günlük liste */
 const canEdit = h => isAdmin() || (h.by === ME.id && dayNum(h.day) >= dayNum(todayStr()) - 1);
 function renderHarList() {
-  const rs = S.har, tot = rs.reduce((a, b) => a + (+b.amount || 0), 0), hc = rs.filter(r => r.type === 'HARCIRAH').reduce((a, b) => a + +b.amount, 0);
-  $('#hKpi').innerHTML = [[rs.length, 'iş'], [new Set(rs.map(r => r.driver)).size, 'şoför'], [tl(hc), 'harcırah'], [tl(tot), 'toplam']].map(([n, l]) => `<div class="kpi"><b style="font-size:26px">${n}</b>${l}</div>`).join('');
+  const rs = S.har, tot = rs.reduce((a, b) => a + (+b.amount || 0), 0);
+  $('#hTot').innerHTML = rs.length ? `<b>${rs.length} iş · ${tl(tot)}</b>` : '';
   const cnt = {}; rs.forEach(r => { if (r.shipment_no) cnt[r.shipment_no] = (cnt[r.shipment_no] || 0) + 1; });
   $('#hList').innerHTML = rs.length ? rs.map(r => `<button class="hrow ${cnt[r.shipment_no] > 1 ? 'warn' : ''}" data-hid="${esc(r.id)}"><span><b>${esc(r.driver)}</b> <span class="mute">${esc(r.shipment_no || 'no yok')}</span></span><span class="amt">${tl(r.amount)}</span>
     <span class="sub2">${esc(r.from_place)}${r.from_place ? ' → ' : ''}${esc(r.to_place || shortName(r.rate_name))} · ${esc(r.type)}${r.note ? ' · ' + esc(r.note) : ''}${cnt[r.shipment_no] > 1 ? ' · ⚠ aynı hareket no iki kez' : ''}${r.by_name ? ' · ' + esc(r.by_name) : ''}</span></button>`).join('')
@@ -891,22 +839,26 @@ async function harExcel(rows, fname) {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(sum).sort((a, b) => a['ADI SOYADI'].localeCompare(b['ADI SOYADI'], 'tr'))), 'Şoför toplamı');
   XLSX.writeFile(wb, fname);
 }
-$('#hXday').onclick = e => busy(e.currentTarget, () => harExcel(S.har, `harcirah-${hView}.xlsx`));
 $('#hXrange').onclick = e => busy(e.currentTarget, async () => {
   const a = $('#hR1').value, b = $('#hR2').value; if (!a || !b || a > b) return toast('Tarih aralığını kontrol edin.');
   let all = [], from = 0;
   for (;;) { const r = await q(sb.from('harcirah').select('*').gte('day', a).lte('day', b).order('day').order('at').range(from, from + 999)); all = all.concat(r); if (r.length < 1000) break; from += 1000; }
-  await harExcel(all, `harcirah-${a}_${b}.xlsx`);
+  await harExcel(all, a === b ? `harcirah-${a}.xlsx` : `harcirah-${a}_${b}.xlsx`);
 });
 
 /* tablo */
-function renderRates() {
-  const qq = $('#hRq').value.trim(), list = qq ? matchRates(qq, 30).concat(S.rates.filter(r => fold(r.name).includes(fold(qq)))).filter((r, i, a) => a.indexOf(r) === i) : S.rates.filter(r => r.kind === 'il');
-  $('#hRateN').textContent = `${S.rates.length} kalem`;
-  $('#hRates').innerHTML = list.length ? list.slice(0, qq ? 40 : 60).map(r => `<div class="rateRow" ${isAdmin() ? `data-rate="${esc(r.id)}"` : ''}><span>${esc(r.name)}<small>${KIND[r.kind]}${r.aliases ? ' · ' + esc(r.aliases) : ''}</small></span><b>${tl(r.amount)}</b></div>`).join('') + (qq ? '' : '<p class="mute small mt8">Ek ödemeler ve Barry rotaları için arama yapın (ör. “yıkama”, “bekleme”, “Barry Konya”).</p>')
-    : '<div class="empty">Bulunamadı.</div>';
+function rateListHtml(qq) {
+  const list = qq ? matchRates(qq, 30).concat(S.rates.filter(r => fold(r.name).includes(fold(qq)))).filter((r, i, a) => a.indexOf(r) === i) : S.rates.filter(r => r.kind === 'il');
+  return list.length ? list.slice(0, 60).map(r => `<div class="rateRow" ${isAdmin() ? `data-rate="${esc(r.id)}"` : ''}><span>${esc(r.name)}<small>${KIND[r.kind]}${r.aliases ? ' · ' + esc(r.aliases) : ''}</small></span><b>${tl(r.amount)}</b></div>`).join('') : '<div class="empty">Bulunamadı.</div>';
 }
-$('#hRq').addEventListener('input', renderRates);
+function openRates() {
+  openSheet(`<h2>Harcırah tablosu</h2><input id="hRq" type="search" placeholder="Yer ara (ör. İzmir, yıkama, Barry)"><div class="list mt8" id="hRates">${rateListHtml('')}</div>
+    ${isAdmin() ? '<p class="mute small mt8">Tutarı değiştirmek için satıra dokunun.</p><div class="act"><button id="hRateAdd">+ Yer ekle</button></div>' : ''}`);
+  $('#hRq').addEventListener('input', () => { $('#hRates').innerHTML = rateListHtml($('#hRq').value.trim()); });
+  $('#hRates').addEventListener('click', e => { const b = e.target.closest('[data-rate]'); if (b) openRate(S.rates.find(r => r.id === b.dataset.rate)); });
+  if ($('#hRateAdd')) $('#hRateAdd').onclick = () => openRate(null);
+}
+$('#hRatesB').onclick = openRates;
 function openRate(r) {
   openSheet(`<h2>${r ? 'Kalemi düzenle' : 'Yeni yer / kalem'}</h2>
    <label for="rN">Ad</label><input id="rN" value="${esc(r?.name || '')}">
@@ -924,8 +876,6 @@ function openRate(r) {
   if (r) $('#rDel').onclick = ev => { const x = ev.currentTarget; if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = 'Emin misiniz?'; return; }
     busy(x, async () => { await q(sb.from('harcirah_rates').delete().eq('id', r.id)); closeSheet(); toast('Silindi'); await reload('rates'); }); };
 }
-$('#hRates').addEventListener('click', e => { const b = e.target.closest('[data-rate]'); if (b) openRate(S.rates.find(r => r.id === b.dataset.rate)); });
-$('#hRateAdd').onclick = () => openRate(null);
 
 // Excel'den tablo: ödeme tablosundaki "… HARCIRAH" sayfasının en sağdaki "Yuvarlama dahil" sütunu okunur; ya da iki sütun: Yer · Tutar
 function readRateBook(wb) {
@@ -950,30 +900,75 @@ function readRateBook(wb) {
       if (extraAmt > 0) { const n2 = cl(row[extraName]), a2 = row[extraAmt]; if (n2 && typeof a2 === 'number' && a2 > 10) out.push({ name: n2, amount: a2, kind: 'ek' }); } }
     if (out.length) return { sheet: sn, rows: out };
   }
-  const ws = wb.Sheets[wb.SheetNames[0]], rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true });
-  for (const r of rows) { const n = cl(r?.[0]), a = typeof r?.[1] === 'number' ? r[1] : +String(r?.[1] ?? '').replace(/[^\d,.]/g, '').replace(',', '.'); if (n && a > 0) out.push({ name: n, amount: a, kind: /yıkama|bekleme|liman|yedek|muayene/i.test(n) ? 'ek' : 'il' }); }
-  return { sheet: wb.SheetNames[0], rows: out };
+  return null;
 }
-$('#hRateImp').onclick = () => {
-  openSheet(`<h2>Excel'den tablo yükle</h2><p class="mute">Ödeme tablonuzu (ör. “2026 - HARCIRAH-HARİCİ ÖDEME TABLOSU”) seçin. “YENİ HARCIRAH” sayfasındaki en güncel <b>Zamlı Harcırah (Yuvarlama dahil)</b> sütunu okunur. Aynı isimli yerlerin tutarı güncellenir, yeni yerler eklenir. Başka bir dosya için iki sütun yeterli: <b>Yer · Tutar</b>.</p>
+
+// Excel'den yükle: harcırah listesi (TARİH · ADI SOYADI · TUTAR · TÜRÜ · SHIPMENTNO · AÇIKLAMA) ve/veya harcırah tablosu
+function serialDay(v) {
+  if (typeof v === 'number' && v > 30000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+  const m = String(v ?? '').match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); if (m) return `${m[3]}-${pad(+m[2])}-${pad(+m[1])}`;
+  const m2 = String(v ?? '').match(/(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : '';
+}
+function readListBook(wb) {
+  const cl = s => fold(String(s ?? '').replace(/\s+/g, ' ').trim()); let best = null;
+  for (const sn of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null });
+    const hr = rows.slice(0, 10).findIndex(r => r && r.some(c => cl(c) === 'ADI SOYADI') && r.some(c => cl(c) === 'TUTAR') && r.some(c => cl(c) === 'TARIH'));
+    if (hr < 0) continue;
+    const h = rows[hr].map(cl), col = n => h.indexOf(n);
+    const cD = col('TARIH'), cN = col('ADI SOYADI'), cA = col('TUTAR'), cT = col('TURU'), cS = col('SHIPMENTNO') >= 0 ? col('SHIPMENTNO') : col('HAREKET NO'), cX = col('ACIKLAMA'), cF = col('NEREDEN'), cTo = col('NEREYE');
+    const out = [];
+    for (const r of rows.slice(hr + 1)) { if (!r) continue;
+      const day = serialDay(r[cD]), drv = up(r[cN]).replace(/\s+/g, ' '), amt = +r[cA];
+      if (!day || !drv || !(amt > 0)) continue;
+      let type = up(cT >= 0 ? r[cT] : '') || 'HARCIRAH'; if (!HTYPES.includes(type)) type = /HAR[İI]C/.test(type) ? 'HARİCİ' : /20/.test(type) ? 'TEŞVİK%20' : /10/.test(type) ? 'TEŞVİK%10' : 'HARCIRAH';
+      out.push({ day, driver: drv, amount: amt, type, shipment_no: cS >= 0 && r[cS] != null ? String(r[cS]).trim() : '', note: cX >= 0 && r[cX] != null ? String(r[cX]).trim() : '', from_place: cF >= 0 ? String(r[cF] ?? '').trim() : '', to_place: cTo >= 0 ? String(r[cTo] ?? '').trim() : '' });
+    }
+    if (out.length > (best?.rows.length || 0)) best = { sheet: sn, rows: out };
+  }
+  return best;
+}
+const recKey = r => [r.day, up(r.driver), +r.amount, r.type, String(r.shipment_no || '')].join('|');
+$('#hImp').onclick = () => {
+  openSheet(`<h2>Excel'den yükle</h2><p class="mute">Harcırah listesi (TARİH, ADI SOYADI, TUTAR, TÜRÜ, SHIPMENTNO sütunları) ya da yeni zamlı harcırah tablosu olan Excel dosyasını seçin. Önce ne yükleneceği gösterilir, onaylamadan hiçbir şey değişmez.</p>
    <label class="thumbBtn" for="rF" style="min-height:60px">📄 Excel dosyası seç</label><input type="file" id="rF" accept=".xlsx,.xls,.csv" hidden><div id="rPrev"></div>`);
-  let found = null;
   $('#rF').onchange = async () => {
-    const f = $('#rF').files[0]; if (!f) return; $('#rPrev').innerHTML = '<p class="mute">Okunuyor…</p>';
-    try { await load(LIB.xlsx); found = readRateBook(XLSX.read(await f.arrayBuffer()));
-      if (!found.rows.length) { $('#rPrev').innerHTML = '<p class="bad">Dosyada harcırah tablosu bulunamadı.</p>'; return; }
-      const ch = found.rows.map(x => { const o = S.rates.find(r => fold(r.name) === fold(x.name)); return { ...x, old: o ? +o.amount : null }; });
-      const diff = ch.filter(x => x.old !== x.amount);
-      $('#rPrev').innerHTML = `<p><b>${esc(found.sheet)}</b> sayfasından ${ch.length} kalem okundu. ${diff.length} kalem değişecek.</p>` +
-        (diff.length ? `<table class="prevT"><tr><th>Yer</th><th>Eski</th><th>Yeni</th></tr>${diff.slice(0, 80).map(x => `<tr><td>${esc(x.name)}</td><td>${x.old == null ? '<span class="mute">yeni</span>' : tl(x.old)}</td><td><b>${tl(x.amount)}</b></td></tr>`).join('')}</table><div class="act"><button class="pri" id="rGo">Tabloyu güncelle</button></div>` : '<p class="mute">Tablo zaten güncel.</p>');
-      if (diff.length) $('#rGo').onclick = ev => busy(ev.currentTarget, async () => {
+    const f = $('#rF').files[0]; if (!f) return; const box = $('#rPrev'); box.innerHTML = '<p class="mute">Okunuyor…</p>';
+    try {
+      await load(LIB.xlsx); const wb = XLSX.read(await f.arrayBuffer());
+      const list = readListBook(wb), rate = readRateBook(wb);
+      let h = '';
+      // liste
+      let news = [];
+      if (list) {
+        const days = list.rows.map(r => r.day).sort(), a = days[0], b = days[days.length - 1];
+        let ex = [], from = 0;
+        for (;;) { const r = await q(sb.from('harcirah').select('day,driver,amount,type,shipment_no').gte('day', a).lte('day', b).range(from, from + 999)); ex = ex.concat(r); if (r.length < 1000) break; from += 1000; }
+        const have = new Set(ex.map(recKey)); news = list.rows.filter(r => !have.has(recKey(r)));
+        h += `<div class="card" style="margin:12px 0"><b>Harcırah listesi</b><p class="mute small">${list.rows.length} kayıt · ${fmtD(a)} – ${fmtD(b)}<br>${news.length} yeni kayıt, ${list.rows.length - news.length} zaten var (atlanır)</p>${news.length ? `<div class="act"><button class="pri" id="rList">${news.length} kaydı ekle</button></div>` : ''}</div>`;
+      }
+      // tablo
+      let diff = [];
+      if (rate && rate.rows.length && (!list || rate.sheet !== list.sheet)) {
+        diff = rate.rows.map(x => { const o = S.rates.find(r => fold(r.name) === fold(x.name)); return { ...x, old: o ? +o.amount : null }; }).filter(x => x.old !== x.amount);
+        h += `<div class="card" style="margin:12px 0"><b>Harcırah tablosu</b> <span class="mute small">(${esc(rate.sheet)})</span><p class="mute small">${rate.rows.length} kalem okundu, ${diff.length} tanesi değişecek.</p>` +
+          (diff.length ? `<table class="prevT"><tr><th>Yer</th><th>Eski</th><th>Yeni</th></tr>${diff.slice(0, 60).map(x => `<tr><td>${esc(x.name)}</td><td>${x.old == null ? 'yeni' : tl(x.old)}</td><td><b>${tl(x.amount)}</b></td></tr>`).join('')}</table>${isAdmin() ? '<div class="act"><button class="pri" id="rGo">Tabloyu güncelle</button></div>' : '<p class="mute small">Tabloyu yalnızca yönetici güncelleyebilir.</p>'}` : '<p class="mute small">Tablo zaten güncel.</p>') + '</div>';
+      }
+      box.innerHTML = h || '<p class="bad">Dosyada harcırah listesi ya da tablosu bulunamadı.</p>';
+      if ($('#rList')) $('#rList').onclick = ev => busy(ev.currentTarget, async () => {
+        for (let i = 0; i < news.length; i += 500) { await q(sb.from('harcirah').insert(news.slice(i, i + 500))); ev.currentTarget && (ev.currentTarget.textContent = `${Math.min(i + 500, news.length)} / ${news.length}…`); }
+        const nd = [...new Set(news.map(r => r.driver))].filter(n => !S.drivers.some(d => up(d.name) === n));
+        if (nd.length) { try { await q(sb.from('drivers').upsert(nd.map(name => ({ name })), { onConflict: 'name', ignoreDuplicates: true })); } catch (e) { } }
+        closeSheet(); toast(news.length + ' kayıt eklendi'); await reload('har', 'drivers');
+      });
+      if ($('#rGo')) $('#rGo').onclick = ev => busy(ev.currentTarget, async () => {
         let mx = Math.max(0, ...S.rates.map(x => x.sort));
         for (const x of diff) { const o = S.rates.find(r => fold(r.name) === fold(x.name));
           if (o) await q(sb.from('harcirah_rates').update({ amount: x.amount, updated_at: iso(Date.now()) }).eq('id', o.id));
           else await q(sb.from('harcirah_rates').insert({ name: x.name, amount: x.amount, kind: x.kind, sort: ++mx })); }
         closeSheet(); toast(diff.length + ' kalem güncellendi'); await reload('rates');
       });
-    } catch (e) { console.error(e); $('#rPrev').innerHTML = '<p class="bad">Dosya okunamadı.</p>'; }
+    } catch (e) { console.error(e); box.innerHTML = '<p class="bad">Dosya okunamadı.</p>'; }
   };
 };
 
