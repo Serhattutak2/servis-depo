@@ -187,3 +187,10 @@ main{padding:16px max(4vw,16px) 60px}
 .rateRow{display:flex;justify-content:space-between;gap:12px;padding:8px 2px;border-bottom:1px solid var(--line)}
 .rateRow b{white-space:nowrap}.rateRow small{display:block;color:var(--mute)}
 .rateRow[data-rate]{cursor:pointer}
+.helpB{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:20px;font-weight:800;flex:none}
+details.help{border:1px solid var(--line);border-radius:12px;margin-top:10px;background:var(--card)}
+details.help summary{padding:12px 14px;font-weight:700;cursor:pointer;list-style:none}
+details.help summary::before{content:'▸ ';color:var(--mute)}
+details.help[open] summary::before{content:'▾ '}
+details.help>div{padding:0 14px 12px}
+details.help li{margin:6px 0;line-height:1.45}

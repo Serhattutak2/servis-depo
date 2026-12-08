@@ -77,10 +77,10 @@ const mv = v => ({ id: v.id, serial: v.serial, type: v.type, locationId: v.locat
   lastWash: v.last_wash_date ? { date: v.last_wash_date, place: v.last_wash_place || '', photo: v.last_wash_photo || '', at: ms(v.last_wash_at) } : null,
   hitch: v.hitch_id || '', updatedAt: ms(v.updated_at), note: v.note || '' });
 const ma = a => ({ id: a.id, kind: a.kind, tankId: a.vehicle_id, serial: a.serial, from: a.from_id || '', fromName: a.from_name, to: a.to_id || '', toName: a.to_name, state: a.state, note: a.note,
-  photo: a.photo || '', date: a.wash_date || '', place: a.wash_place || '', other: a.other_serial || '', prev: a.prev || null, at: ms(a.at), by: a.by, byName: a.by_name || '' });
+  photo: a.photo || '', date: a.wash_date || '', place: a.wash_place || '', other: a.other_serial || '', prev: a.prev || null, at: ms(a.at), by: a.by, byName: a.by_name || '', driver: a.driver || '', shipmentNo: a.shipment_no || '' });
 
 const loaders = {
-  locations: async () => { S.locs = (await q(sb.from('locations').select('*'))).map(l => ({ id: l.id, name: l.name, type: l.type })); },
+  locations: async () => { S.locs = (await q(sb.from('locations').select('*'))).map(l => ({ id: l.id, name: l.name, type: l.type, city: l.city || '' })); },
   vehicles: async () => { S.tanks = (await q(sb.from('vehicles').select('*'))).map(mv); },
   acts: async () => { S.acts = (await q(sb.from('acts').select('*').order('at', { ascending: false }).limit(2000))).map(ma); },
   settings: async () => { const s = await q(sb.from('settings').select('*').eq('id', 1).maybeSingle()); if (s) S.set = s; LIMIT = +S.set.wash_days || 3; CUST = +S.set.cust_days || 7; },
@@ -171,7 +171,7 @@ function renderLocChips() {
   }
   box.innerHTML = h;
 }
-$('#locChips').addEventListener('click', e => { const b = e.target.closest('[data-loc]'); if (!b) return; selLoc = b.dataset.loc; const l = locBy(selLoc); if (l && !selState && l.type === 'musteri') selState = 'Dolu'; renderLocChips(); renderStates(); });
+$('#locChips').addEventListener('click', e => { const b = e.target.closest('[data-loc]'); if (!b) return; selLoc = b.dataset.loc; const l = locBy(selLoc); if (l && !selState && l.type === 'musteri') selState = 'Dolu'; renderLocChips(); renderStates(); renderMoveHar(); });
 function renderStates() { $('#stChips').innerHTML = STATES.map(s => `<button data-st="${s}" aria-pressed="${s === selState}">${s}</button>`).join(''); }
 $('#stChips').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; selState = selState === b.dataset.st ? '' : b.dataset.st; renderStates(); });
 
@@ -459,14 +459,23 @@ $('#mSave').onclick = e => busy(e.currentTarget, async () => {
   const t = selTank, to = locBy(selLoc), now = Date.now(), note = $('#mNote').value.trim(), st = selState || t.state || '';
   const pt = t.hitch && tankBy(t.hitch);
   let photo = null; if (movePhoto) photo = await uploadPhoto(movePhoto, 'hareket/' + t.id);
-  await q(sb.from('acts').insert({ kind: 'move', vehicle_id: t.id, serial: t.serial, from_id: t.locationId || null, from_name: locBy(t.locationId)?.name || '', to_id: to.id, to_name: to.name, state: st, note, photo,
-    prev: { state: t.state || '', since: t.locSince || 0, delivery: t.lastDeliveryAt || 0, withId: pt ? pt.id : '', withSerial: pt ? pt.serial : '', withSince: pt ? pt.locSince || 0 : 0 } }));
+  const drv = up($('#mDrv').value).replace(/\s+/g, ' '), shNo = $('#mNo').value.trim(), hr = drv ? moveRate(to) : null;
+  const act = await q(sb.from('acts').insert({ kind: 'move', vehicle_id: t.id, serial: t.serial, from_id: t.locationId || null, from_name: locBy(t.locationId)?.name || '', to_id: to.id, to_name: to.name, state: st, note, photo, driver: drv, shipment_no: shNo,
+    prev: { state: t.state || '', since: t.locSince || 0, delivery: t.lastDeliveryAt || 0, withId: pt ? pt.id : '', withSerial: pt ? pt.serial : '', withSince: pt ? pt.locSince || 0 : 0 } }).select().single());
+  let harMsg = '';
+  if (drv) {
+    await ensureDriver(drv);
+    if (!hr) harMsg = ' · harcırah bulunamadı, Harcırah sekmesinden yazın';
+    else if (shNo && await dupOf(shNo)) harMsg = ` · ${shNo} için harcırah zaten yazılmış`;
+    else { await q(sb.from('harcirah').insert({ day: todayStr(), driver: drv, shipment_no: shNo, from_place: locBy(t.locationId)?.name || '', to_place: to.city || to.name, rate_name: hr.name, amount: hr.amount, type: hr.kind === 'ek' ? 'HARİCİ' : 'HARCIRAH', note, act_id: act.id }));
+      harMsg = ` · harcırah ${tl(hr.amount)} yazıldı`; }
+  }
   const upd = { location_id: to.id, state: st, loc_since: iso(now) }; if (to.type === 'musteri') upd.last_delivery_at = iso(now);
   await q(sb.from('vehicles').update(upd).eq('id', t.id));
   if (pt) { const pu = { location_id: to.id, loc_since: iso(now) }; if (to.type === 'musteri' && pt.type === 'Tanker') pu.last_delivery_at = iso(now); await q(sb.from('vehicles').update(pu).eq('id', pt.id)); }
-  toast(`${t.serial}${pt ? ' + ' + pt.serial : ''} → ${to.name} kaydedildi`);
-  selLoc = null; selState = ''; $('#mNote').value = ''; movePhoto = null; $('#mFile').value = ''; thumb($('#mThumb'), null, '📷 Teslim / araç fotoğrafı');
-  AC.clear(); renderStates(); await reload('vehicles', 'acts');
+  toast(`${t.serial}${pt ? ' + ' + pt.serial : ''} → ${to.name} kaydedildi${harMsg}`);
+  selLoc = null; selState = ''; $('#mNote').value = ''; $('#mDrv').value = ''; $('#mNo').value = ''; renderMoveHar(); movePhoto = null; $('#mFile').value = ''; thumb($('#mThumb'), null, '📷 Teslim / araç fotoğrafı');
+  AC.clear(); renderStates(); await reload('vehicles', 'acts', 'har', 'drivers');
 });
 
 $('#wSave').onclick = e => busy(e.currentTarget, async () => {
@@ -491,8 +500,9 @@ $('#recent').addEventListener('click', e => {
   busy(b, async () => {
     await q(sb.from('vehicles').update({ location_id: a.from || null, state: p.state || '', loc_since: iso(p.since || Date.now()), last_delivery_at: p.delivery ? iso(p.delivery) : null }).eq('id', a.tankId));
     if (p.withId && tankBy(p.withId)) await q(sb.from('vehicles').update({ location_id: a.from || null, loc_since: iso(p.withSince || Date.now()) }).eq('id', p.withId));
+    if (a.kind === 'move') await q(sb.from('harcirah').delete().eq('act_id', a.id));
     await q(sb.from('acts').delete().eq('id', a.id));
-    toast(a.serial + ' eski yerine alındı'); await reload('vehicles', 'acts');
+    toast(a.serial + ' eski yerine alındı'); await reload('vehicles', 'acts', 'har');
   });
 });
 
@@ -574,7 +584,7 @@ $('#expB').onclick = async () => {
   try {
     await load(LIB.xlsx);
     const rows = [...S.tanks].sort((a, b) => a.serial.localeCompare(b.serial, 'tr')).map(t => ({ 'Seri no': t.serial, 'Tür': t.type, 'Lokasyon': locName(t.locationId), 'Lokasyon türü': TYPES[locBy(t.locationId)?.type] || '', 'Durum': t.state, 'Kaç gündür': days(t), 'Bağlı': hitchTxt(t).replace('🔗 ', ''), 'Son yıkama fişi': fmtD(t.lastWash?.date), 'Yıkama yeri': t.lastWash?.place || '', 'Yıkama durumu': wash(t)?.t || '', 'Not': t.note }));
-    const acts = S.acts.map(a => ({ 'Tarih': new Date(a.at).toLocaleString('tr-TR'), 'İşlem': { move: 'Hareket', wash: 'Yıkama', create: 'Kayıt', hitch: 'Bağlama', unhitch: 'Ayırma' }[a.kind] || a.kind, 'Seri no': a.serial, 'Nereden': a.fromName, 'Nereye': a.toName, 'Durum': a.state, 'Fiş tarihi': fmtD(a.date), 'Yıkama yeri': a.place, 'Not': a.note, 'Kişi': a.byName }));
+    const acts = S.acts.map(a => ({ 'Tarih': new Date(a.at).toLocaleString('tr-TR'), 'İşlem': { move: 'Hareket', wash: 'Yıkama', create: 'Kayıt', hitch: 'Bağlama', unhitch: 'Ayırma' }[a.kind] || a.kind, 'Seri no': a.serial, 'Nereden': a.fromName, 'Nereye': a.toName, 'Şoför': a.driver, 'Hareket no': a.shipmentNo, 'Durum': a.state, 'Fiş tarihi': fmtD(a.date), 'Yıkama yeri': a.place, 'Not': a.note, 'Kişi': a.byName }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Araçlar');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(acts), 'Hareketler');
@@ -613,18 +623,18 @@ $('#impB').onclick = () => {
 };
 
 /* ================= lokasyon / kurallar / kullanıcılar ================= */
-function resetLoc() { editLoc = null; $('#lName').value = ''; $('#lfT').textContent = 'Lokasyon ekle'; $('#lCancel').hidden = true; }
+function resetLoc() { editLoc = null; $('#lName').value = ''; $('#lCity').value = ''; $('#lfT').textContent = 'Lokasyon ekle'; $('#lCancel').hidden = true; }
 $('#lCancel').onclick = resetLoc;
 $('#lSave').onclick = e => busy(e.currentTarget, async () => {
-  const n = $('#lName').value.trim(), ty = $('#lType').value; if (!n) return toast('Ad girin.');
+  const n = $('#lName').value.trim(), ty = $('#lType').value, city = $('#lCity').value.trim(); if (!n) return toast('Ad girin.');
   if (S.locs.some(l => up(l.name) === up(n) && l.id !== editLoc)) return toast('Bu isimde lokasyon var.');
-  if (editLoc) await q(sb.from('locations').update({ name: n, type: ty }).eq('id', editLoc));
-  else await q(sb.from('locations').insert({ name: n, type: ty }));
+  if (editLoc) await q(sb.from('locations').update({ name: n, type: ty, city }).eq('id', editLoc));
+  else await q(sb.from('locations').insert({ name: n, type: ty, city }));
   toast(n + ' kaydedildi'); resetLoc(); await reload('locations');
 });
 $('#lList').addEventListener('click', e => {
   const ed = e.target.closest('[data-ledit]');
-  if (ed) { const l = locBy(ed.dataset.ledit); editLoc = l.id; $('#lName').value = l.name; $('#lType').value = l.type; $('#lfT').textContent = 'Lokasyonu düzenle'; $('#lCancel').hidden = false; $('#lName').focus(); scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (ed) { const l = locBy(ed.dataset.ledit); editLoc = l.id; $('#lName').value = l.name; $('#lCity').value = l.city || ''; $('#lType').value = l.type; $('#lfT').textContent = 'Lokasyonu düzenle'; $('#lCancel').hidden = false; $('#lName').focus(); scrollTo({ top: 0, behavior: 'smooth' }); return; }
   const d = e.target.closest('[data-ldel]');
   if (d) { if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = 'Emin misiniz?'; return; } busy(d, async () => { await q(sb.from('locations').delete().eq('id', d.dataset.ldel)); toast('Silindi'); await reload('locations'); }); }
 });
@@ -995,7 +1005,7 @@ function readJobBook(wb) {
         const driver = up(r[col.driver] ?? '').replace(/\s+/g, ' '); if (!driver) continue;
         const to = col.to != null ? String(r[col.to] ?? '').trim() : '', from = col.from != null ? String(r[col.from] ?? '').trim() : '';
         const no = col.no != null && r[col.no] != null ? String(r[col.no]).trim().replace(/\.0$/, '') : '';
-        const rate = matchRates(to)[0] || null;
+        const lc = S.locs.find(l => fold(l.name) === fold(to)), rate = matchRates(lc?.city || to)[0] || null;
         out.push({ day: (col.day != null && serialDay(r[col.day])) || todayStr(), driver, shipment_no: no, from_place: from, to_place: to, rate, amount: rate ? rate.amount : '', type: rate?.kind === 'ek' ? 'HARİCİ' : 'HARCIRAH', note: col.note != null ? String(r[col.note] ?? '').trim() : '' });
       }
       if (out.length > (best?.rows.length || 0)) best = { sheet: sn, rows: out, head: rows[hr], col };
@@ -1022,11 +1032,13 @@ $('#hImp1').onclick = () => {
     const f = $('#jF').files[0]; if (!f) return; $('#jPrev').innerHTML = '<p class="mute">Okunuyor…</p>';
     try {
       await load(LIB.xlsx); const r = readJobBook(XLSX.read(await f.arrayBuffer()));
-      if (!r || !r.rows.length) { $('#jPrev').innerHTML = '<p class="bad">Dosyada şoför ve hareket no / gidilen yer sütunları bulunamadı. Dosyayı Claude\'a gönderin, okumayı ona göre ayarlasın.</p>'; return; }
+      if (!r || !r.rows.length) { $('#jPrev').innerHTML = '<p class="bad">Bu dosyada <b>Şoför</b> sütunu bulunamadı ya da hiçbir satırda şoför yazılı değil. Tank Takip\'ten indirdiğiniz dosyada şoför, ancak Hareket ekranında “Şoför” kutusu doldurulmuş hareketlerde olur.</p>'; return; }
       jobs = r.rows;
-      const nos = [...new Set(jobs.map(j => j.shipment_no).filter(Boolean))], have = new Set();
+      const nos = [...new Set(jobs.map(j => j.shipment_no).filter(Boolean))], have = new Set(), seen = new Set();
       for (let i = 0; i < nos.length; i += 200) (await q(sb.from('harcirah').select('shipment_no').in('shipment_no', nos.slice(i, i + 200)))).forEach(x => have.add(x.shipment_no));
-      jobs.forEach(j => { j.dup = !!(j.shipment_no && have.has(j.shipment_no)); j.skip = j.dup; });
+      const dk = j => [j.day, up(j.driver), fold(j.to_place)].join('|'), days = [...new Set(jobs.map(j => j.day))];
+      for (let i = 0; i < days.length; i += 60) (await q(sb.from('harcirah').select('day,driver,to_place').in('day', days.slice(i, i + 60)))).forEach(x => seen.add(dk(x)));
+      jobs.forEach(j => { j.dup = j.shipment_no ? have.has(j.shipment_no) : seen.has(dk(j)); j.skip = j.dup; });
       draw();
     } catch (e) { console.error(e); $('#jPrev').innerHTML = '<p class="bad">Dosya okunamadı.</p>'; }
   };
@@ -1040,6 +1052,55 @@ $('#hImp1').onclick = () => {
     closeSheet(); toast(ok.length + ' iş eklendi'); await reload('har', 'drivers');
   }); });
 };
+
+
+/* hareket ekranında harcırah */
+function moveRate(to) { return to ? (matchRates(to.city || to.name)[0] || null) : null; }
+function renderMoveHar() {
+  const p = $('#mHar'), drv = $('#mDrv').value.trim(), to = selLoc ? locBy(selLoc) : null;
+  if (!drv || !to) { p.hidden = true; return; }
+  const r = moveRate(to); p.hidden = false;
+  p.innerHTML = r ? `💰 Harcırah otomatik yazılacak: <b>${esc(shortName(r.name))} · ${tl(r.amount)}</b>`
+    : `<span class="bad">Bu yer için harcırah tablosunda tutar bulunamadı.</span> ${isAdmin() ? 'Ayarlar → Lokasyonlar\'da bu firmaya il/ilçe yazın.' : 'Yöneticiye bu firmanın il/ilçesini yazmasını söyleyin.'}`;
+}
+$('#mDrv').addEventListener('input', renderMoveHar);
+
+/* yardım */
+const HELP = [
+  ['hareket', 'Hareket: araç taşıma ve yıkama fişi', `<ol>
+    <li><b>Seri numarasını</b> yazın ya da 📷 ile plakanın / tankın fotoğrafını çekin, listeden aracı seçin.</li>
+    <li><b>Nereye gitti?</b> kısmından firmayı veya depoyu seçin, durumunu (Dolu, Boş, Temiz…) işaretleyin.</li>
+    <li>İsterseniz <b>Şoför</b> ve <b>Hareket no</b> yazın. Şoför yazılırsa harcırah tablodan bulunur ve kaydedince <b>Harcırah</b>'a kendiliğinden eklenir. Tutar kutunun altında görünür.</li>
+    <li><b>Hareketi kaydet</b>'e basın. Yanlış girdiyseniz alttaki son işlemlerden <b>Geri al</b> ile düzeltin (harcırahı da silinir).</li>
+    <li>Tank yıkandıysa üstten <b>Yıkama fişi</b>'ne geçin, fişin fotoğrafını çekin. Tarih ve yer otomatik okunur. Fiş 3 günden eskiyse uyarı verir.</li></ol>`],
+  ['araclar', 'Araçlar: hangi araç nerede', `<ul><li>Tüm tanker ve çekiciler, bulundukları yer ve kaç gündür orada oldukları burada.</li>
+    <li>Bir araca dokunarak geçmişini, yıkama fişini görür, çekici-tanker bağlayıp ayırabilirsiniz.</li>
+    <li>Yeni araç eklemek için seri numarasını yazıp “+ Yeni araç kaydet”e basın.</li></ul>`],
+  ['uyarilar', 'Uyarılar: dikkat edilecekler', `<ul><li>Yıkama fişi süresi geçen tankerler ve müşteride uzun süredir bekleyen araçlar burada listelenir.</li>
+    <li>Menüdeki kırmızı sayı, kaç uyarı olduğunu gösterir.</li></ul>`],
+  ['harcirah', 'Harcırah: şoför ödemeleri', `<ol>
+    <li><b>Harcırah yaz:</b> Tarih, hareket no, şoför, nereden ve nereye yazın. Tutar tablodan otomatik gelir (ör. “İzmir Torbalı” → 2.150 TL). Altındaki kutucuklardan başka kalem seçebilir, tutarı elle değiştirebilirsiniz. <b>Kaydet</b>'e basın.</li>
+    <li><b>Günün listesi:</b> O gün yazılanlar ve toplamı. ‹ › ile önceki günlere bakın. Bir kayda dokunup düzeltebilir veya silebilirsiniz. Aynı hareket no iki kez yazılırsa kırmızı görünür.</li>
+    <li><b>1 · İş listesini yükle:</b> Şoför, hareket no ve gidilen yer olan Excel. Tank Takip'ten indirdiğiniz Excel de olur. Harcırahlar bulunur, kontrol edip <b>Ekle</b>'ye basarsınız. Daha önce eklenmiş işler otomatik atlanır.</li>
+    <li><b>2 · Ödeme tablosunu yükle:</b> “Harcırah-harici ödeme tablosu” Excel'i. Eski kayıtlar ve zamlı tutarlar alınır. Aynı kayıt iki kez eklenmez, gönül rahatlığıyla tekrar yükleyebilirsiniz.</li>
+    <li><b>Güncel tabloyu Excel indir:</b> Bütün kayıtlar, ödeme tablonuzdaki sırayla (TARİH, ADI SOYADI, TUTAR, TÜRÜ, SHIPMENTNO, AÇIKLAMA). Sadece belli günler için “Sadece belli tarihleri indir”i açın.</li>
+    <li><b>Harcırah tablosuna bak:</b> Hangi yerin kaç TL olduğu. Yönetici tutarları buradan değiştirebilir.</li></ol>`],
+  ['rapor', 'Rapor: özet ve Excel', `<ul><li>Seçtiğiniz dönemde hangi müşteriye kaç teslimat yapıldığı, yıkama yerleri, en çok hareket eden araçlar.</li>
+    <li><b>Excel indir</b> ile araçları ve tüm hareketleri (şoför ve hareket no dahil) indirebilirsiniz.</li></ul>`],
+  ['ayarlar', 'Ayarlar: yerler, kurallar, kullanıcılar', `<ul><li><b>Lokasyonlar:</b> Firma, depo ve yıkama yerlerini ekleyin. Firmaya <b>il/ilçe</b> yazarsanız (ör. “İzmir Torbalı”) o firmaya giden araçların harcırahı otomatik bulunur.</li>
+    <li><b>Kurallar:</b> Yıkama fişinin kaç gün geçerli olduğu gibi ayarlar (yönetici).</li>
+    <li><b>Kullanıcılar:</b> Personel ekleme, şifre belirleme (yönetici).</li></ul>`],
+];
+function openHelp() {
+  const cur = (location.hash || '#hareket').slice(1);
+  openSheet(`<h2>Nasıl kullanılır?</h2><p class="mute">Bulunduğunuz bölüm açık geliyor. Diğerlerine başlığa dokunarak bakabilirsiniz.</p>` +
+    HELP.map(([k, t, b]) => `<details class="help" ${k === cur ? 'open' : ''}><summary>${t}</summary><div>${b}</div></details>`).join('') +
+    `<p class="mute small mt8">Telefon ana ekranına eklemek için tarayıcı menüsünden “Ana ekrana ekle”yi seçin.</p><div class="act"><button class="pri" id="helpOk">Anladım</button></div>`);
+  $('#helpOk').onclick = () => closeSheet();
+  try { localStorage.setItem('tt-help', '1'); } catch (e) { }
+}
+$('#helpBtn').onclick = openHelp;
+function helpFirstTime() { try { if (!localStorage.getItem('tt-help')) setTimeout(openHelp, 600); } catch (e) { } }
 
 /* ================= giriş ================= */
 const userKey = u => String(u || '').trim().toLocaleLowerCase('tr').replace(/[ğüşıöç]/g, c => ({ ğ: 'g', ü: 'u', ş: 's', ı: 'i', ö: 'o', ç: 'c' }[c])).replace(/\s+/g, '');
@@ -1070,6 +1131,7 @@ async function start() {
   $('#login').hidden = true; $('#app').hidden = false;
   route(); renderStates(); setMode('move'); $('#wDate').value = todayStr(); harInit();
   await reload('locations', 'vehicles', 'acts', 'settings', 'profiles', 'rates', 'drivers', 'har');
+  helpFirstTime();
   subscribe();
 }
 sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') { ME = null; showLogin(); } });
