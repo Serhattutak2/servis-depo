@@ -743,7 +743,7 @@ function matchDriver(text) {
 
 function harInit() {
   $('#hDay').value = todayStr(); $('#hView').value = hView;
-  $('#hR1').value = $('#hR2').value = todayStr();
+  $('#hR1').value = $('#hR2').value = '';
 }
 function renderHar() {
   if (!ME) return;
@@ -840,10 +840,10 @@ async function harExcel(rows, fname) {
   XLSX.writeFile(wb, fname);
 }
 $('#hXrange').onclick = e => busy(e.currentTarget, async () => {
-  const a = $('#hR1').value, b = $('#hR2').value; if (!a || !b || a > b) return toast('Tarih aralığını kontrol edin.');
+  const a = $('#hR1').value || '2000-01-01', b = $('#hR2').value || '2100-12-31'; if (a > b) return toast('Tarih aralığını kontrol edin.');
   let all = [], from = 0;
   for (;;) { const r = await q(sb.from('harcirah').select('*').gte('day', a).lte('day', b).order('day').order('at').range(from, from + 999)); all = all.concat(r); if (r.length < 1000) break; from += 1000; }
-  await harExcel(all, a === b ? `harcirah-${a}.xlsx` : `harcirah-${a}_${b}.xlsx`);
+  await harExcel(all, !$('#hR1').value && !$('#hR2').value ? `harcirah-odeme-tablosu-${todayStr()}.xlsx` : a === b ? `harcirah-${a}.xlsx` : `harcirah-${a}_${b}.xlsx`);
 });
 
 /* tablo */
@@ -970,6 +970,75 @@ $('#hImp').onclick = () => {
       });
     } catch (e) { console.error(e); box.innerHTML = '<p class="bad">Dosya okunamadı.</p>'; }
   };
+};
+
+
+// 1 · İş listesi: hareket no, şoför, nereden, nereye (tarih yoksa bugün) → tablodan harcırah
+const COLS1 = {
+  day: /^(TARIH|YUKLEME TARIHI|SEFER TARIHI|IS TARIHI|CIKIS TARIHI|TARIH SAAT)/,
+  no: /(HAREKET|SHIPMENT|SEFER NO|IS NO|EMIR NO|SIPARIS NO|YUKLEME NO|REFERANS)/,
+  driver: /(SOFOR|SURUCU|ADI SOYADI|AD SOYAD|PERSONEL)/,
+  from: /(NEREDEN|YUKLEME YERI|CIKIS|KALKIS|DOLUM|ALIS YERI|YUKLEME NOKTASI)/,
+  to: /(NEREYE|TESLIM|BOSALTMA|VARIS|GIDILEN|GIDECEGI|TAHLIYE|ALICI|MUSTERI|VARIS NOKTASI|IL$|ILCE)/,
+  note: /(ACIKLAMA|NOT)/
+};
+function readJobBook(wb) {
+  const cl = s => fold(String(s ?? '').replace(/\s+/g, ' ').trim()); let best = null;
+  for (const sn of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null });
+    for (let hr = 0; hr < Math.min(15, rows.length); hr++) {
+      const h = (rows[hr] || []).map(cl), col = {};
+      for (const [k, re] of Object.entries(COLS1)) { const i = h.findIndex((c, i) => c && re.test(c) && !Object.values(col).includes(i)); if (i >= 0) col[k] = i; }
+      if (col.driver == null || (col.to == null && col.no == null)) continue;
+      const out = [];
+      for (const r of rows.slice(hr + 1)) { if (!r) continue;
+        const driver = up(r[col.driver] ?? '').replace(/\s+/g, ' '); if (!driver) continue;
+        const to = col.to != null ? String(r[col.to] ?? '').trim() : '', from = col.from != null ? String(r[col.from] ?? '').trim() : '';
+        const no = col.no != null && r[col.no] != null ? String(r[col.no]).trim().replace(/\.0$/, '') : '';
+        const rate = matchRates(to)[0] || null;
+        out.push({ day: (col.day != null && serialDay(r[col.day])) || todayStr(), driver, shipment_no: no, from_place: from, to_place: to, rate, amount: rate ? rate.amount : '', type: rate?.kind === 'ek' ? 'HARİCİ' : 'HARCIRAH', note: col.note != null ? String(r[col.note] ?? '').trim() : '' });
+      }
+      if (out.length > (best?.rows.length || 0)) best = { sheet: sn, rows: out, head: rows[hr], col };
+      break;
+    }
+  }
+  return best;
+}
+$('#hImp1').onclick = () => {
+  openSheet(`<h2>1 · İş listesini yükle</h2><p class="mute">Hareket no, şoför ve gidilecek yerin yazdığı Excel'i seçin. Her işin harcırahı tablodan bulunur. Kontrol edip “Ekle”ye basınca kaydedilir.</p>
+   <label class="thumbBtn" for="jF" style="min-height:60px">📄 1. dosyayı seç</label><input type="file" id="jF" accept=".xlsx,.xls,.csv" hidden><div id="jPrev"></div>`);
+  let jobs = [];
+  const draw = () => {
+    const ok = jobs.filter(j => !j.skip), tot = ok.reduce((a, b) => a + (+b.amount || 0), 0);
+    $('#jPrev').innerHTML = `<table class="prevT"><tr><th></th><th>Tarih · No</th><th>Şoför</th><th>Nereye</th><th>Tutar</th></tr>` + jobs.map((j, i) => `<tr data-i="${i}" style="${j.skip ? 'opacity:.45' : ''}">
+      <td><input type="checkbox" data-f="use" ${j.skip ? '' : 'checked'} aria-label="Ekle"></td>
+      <td>${fmtD(j.day)}<div class="mute small">${esc(j.shipment_no || '—')}${j.dup ? ' · zaten var' : ''}</div></td>
+      <td>${esc(j.driver)}</td>
+      <td>${esc(j.from_place)}${j.from_place ? ' → ' : ''}${esc(j.to_place)}<div class="${j.rate ? 'mute' : 'bad'} small">${j.rate ? esc(shortName(j.rate.name)) : 'tabloda yok, tutarı yazın'}</div></td>
+      <td><input data-f="amount" type="number" value="${esc(j.amount)}" style="width:84px"></td></tr>`).join('') +
+      `</table><p><b>${ok.length} iş · ${tl(tot)}</b></p><div class="act"><button class="pri" id="jGo">${ok.length} işi ekle</button></div>`;
+  };
+  $('#jF').onchange = async () => {
+    const f = $('#jF').files[0]; if (!f) return; $('#jPrev').innerHTML = '<p class="mute">Okunuyor…</p>';
+    try {
+      await load(LIB.xlsx); const r = readJobBook(XLSX.read(await f.arrayBuffer()));
+      if (!r || !r.rows.length) { $('#jPrev').innerHTML = '<p class="bad">Dosyada şoför ve hareket no / gidilen yer sütunları bulunamadı. Dosyayı Claude\'a gönderin, okumayı ona göre ayarlasın.</p>'; return; }
+      jobs = r.rows;
+      const nos = [...new Set(jobs.map(j => j.shipment_no).filter(Boolean))], have = new Set();
+      for (let i = 0; i < nos.length; i += 200) (await q(sb.from('harcirah').select('shipment_no').in('shipment_no', nos.slice(i, i + 200)))).forEach(x => have.add(x.shipment_no));
+      jobs.forEach(j => { j.dup = !!(j.shipment_no && have.has(j.shipment_no)); j.skip = j.dup; });
+      draw();
+    } catch (e) { console.error(e); $('#jPrev').innerHTML = '<p class="bad">Dosya okunamadı.</p>'; }
+  };
+  $('#jPrev').addEventListener('change', e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; const j = jobs[+tr.dataset.i];
+    if (e.target.dataset.f === 'use') j.skip = !e.target.checked; if (e.target.dataset.f === 'amount') j.amount = e.target.value; draw(); });
+  $('#jPrev').addEventListener('click', e => { if (e.target.id !== 'jGo') return; busy(e.target, async () => {
+    const ok = jobs.filter(j => !j.skip); if (!ok.length) return toast('Eklenecek iş seçilmedi.');
+    const bad = ok.findIndex(j => !(+j.amount > 0)); if (bad >= 0) return toast(`${ok[bad].driver} için tutar yazın.`);
+    for (let i = 0; i < ok.length; i += 500) await q(sb.from('harcirah').insert(ok.slice(i, i + 500).map(j => ({ day: j.day, driver: j.driver, shipment_no: j.shipment_no, from_place: j.from_place, to_place: j.to_place, rate_name: j.rate?.name || '', amount: +j.amount, type: j.type, note: j.note }))));
+    for (const n of [...new Set(ok.map(j => j.driver))]) await ensureDriver(n);
+    closeSheet(); toast(ok.length + ' iş eklendi'); await reload('har', 'drivers');
+  }); });
 };
 
 /* ================= giriş ================= */
