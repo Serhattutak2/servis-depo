@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>İSG Servis Belgeleri</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self' data: https://foyqxrqqahaunulssmcp.supabase.co; object-src 'none'; base-uri 'self'; form-action 'none'">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1726);--ink:light-dark(#10203a,#eaf0fa);--soluk:light-dark(#52617a,#a5b4cc);--mavi:light-dark(#0a4da3,#0a4da3);--yazimavi:light-dark(#0a4da3,#8fbcff);--alan:light-dark(#e9f0fa,#18273d);--cizgi:light-dark(#b9c8de,#3a4d6b);--kir:light-dark(#c4161c,#ff8a8a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-weight:700;line-height:1.1;margin:0}
+h2{font-size:25px;margin-bottom:12px}
+main,.ic{max-width:860px;margin:auto;padding:0 16px}
+section{padding:26px 0;border-bottom:1px solid var(--cizgi)}
+label{display:block;font-weight:500;font-size:15px}
+input,select,textarea,button{font:inherit;color:inherit}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;min-height:46px;margin-top:4px;padding:9px 11px;font-size:16px;background:var(--bg);border:1.5px solid var(--cizgi);border-radius:7px}
+button,.dugme{min-height:46px;padding:10px 16px;border:1.5px solid var(--yazimavi);border-radius:7px;background:transparent;color:var(--yazimavi);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button.ana,.dugme.ana{background:var(--mavi);border-color:var(--mavi);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid light-dark(#f2a900,#ffd35c);outline-offset:2px}
+.iki{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.sira{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.not{color:var(--soluk);font-size:15px;margin:8px 0 0;max-width:68ch}
+.hata{color:var(--kir);font-weight:500}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--mavi);color:#fff;padding:20px 0}
+header h1{font-size:32px}
+header label{margin-top:12px;color:#fff}
+header select{background:#fff;color:#10203a;border-color:#fff}
+header button{border-color:#fff;color:#fff}
+header .sira{margin-top:4px;flex-wrap:nowrap}header select{flex:1;margin:0}
+nav{display:flex;gap:4px;margin:14px 0 -20px}
+nav button{border:0!important;border-radius:8px 8px 0 0;font-size:17px;padding:10px clamp(9px,3vw,18px)}
+nav button[aria-current=true]{background:var(--bg);color:var(--ink)!important}
+#durum{font-size:14px;min-height:21px;margin:6px 0 0;color:#dbe8fb}
+</style>
+<header><div class="ic">
+  <h1>İSG servis belgeleri</h1>
+  <div id="firmaAlani" hidden><label for="firmaSec">Firma</label>
+  <div class="sira"><select id="firmaSec"><option value="">Yeni firma</option></select><button id="sil" type="button" hidden>Sil</button></div></div>
+  <p id="durum" role="status"></p>
+  <nav id="gezin" hidden aria-label="Bölümler"><button type="button" id="gitYeni" aria-current="true">Yeni evrak</button><button type="button" id="gitArsiv" aria-current="false">Arşiv</button><button type="button" id="cikis" style="margin-left:auto">Çıkış</button></nav>
+</div></header>
+<main id="girisSayfa">
+<section style="border:0;padding-bottom:60px">
+  <h2 id="girisBaslik">Giriş</h2>
+  <form id="girisForm" style="max-width:380px">
+    <label>Kullanıcı<input value="Abdülkadir Ender" name="username" autocomplete="username" readonly></label>
+    <label style="margin-top:14px">Şifre<input id="sifre" type="password" autocomplete="current-password" required maxlength="60"></label>
+    <label id="sifre2Alan" style="margin-top:14px" hidden>Şifre tekrar<input id="sifre2" type="password" autocomplete="new-password" maxlength="60"></label>
+    <p class="not" id="kurNot" hidden>Şifreni kendin belirle, en az 8 karakter olsun. Bu şifreyle hazırlanan her evraka senin kaşen ve imzan basılır. Kimseyle paylaşma.</p>
+    <button class="ana" id="girisBtn" style="width:100%;margin-top:16px">Giriş yap</button>
+    <p class="not hata" id="girisNot" role="alert"></p>
+  </form>
+</section>
+</main>
+<main id="yeniSayfa" hidden>
+<section>
+  <h2>Gelen evrak</h2>
+  <style>
+  #yapistir{min-height:120px;max-height:320px;overflow:auto;padding:11px 12px;font-size:16px;background:var(--bg);border:2px dashed var(--yazimavi);border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+  #yapistir:empty::before{content:attr(data-ipucu);color:var(--soluk)}
+  #resimler{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  #resimler button{position:relative;padding:0;width:72px;height:72px;overflow:hidden;font-size:13px}
+  #resimler img{width:100%;height:100%;object-fit:cover}
+  #resimler i{position:absolute;right:0;top:0;background:#c4161c;color:#fff;font:600 16px/22px sans-serif;width:22px;border-radius:0 0 0 7px}
+  </style>
+  <div id="yapistir" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Mesajı veya fotoğrafı yapıştır" data-ipucu="Basılı tut, Yapıştır de. WhatsApp mesajı, fotoğraf veya ekran görüntüsü olabilir."></div>
+  <div id="resimler"></div>
+  <div class="sira" style="margin-top:10px"><label class="dugme" for="levha">Fotoğraf ekle</label><button id="metinBtn" type="button">Metin yaz</button><button class="ana" id="tara" type="button">Tara ve doldur</button><input type="file" id="levha" accept="image/*,application/pdf" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></div>
+  <p class="not" id="levhaNot" role="status">Aynı firmanın mesajını, vergi levhasını ve ruhsatlarını arka arkaya yapıştırıp bir kerede tarayabilirsin.</p>
+  <h2 style="margin-top:26px">Firma</h2>
+  <div class="iki" style="margin-top:14px">
+    <label style="grid-column:1/-1">Firma unvanı<input id="unvan" autocomplete="off"></label>
+    <label style="grid-column:1/-1">Adres<textarea id="adres" rows="2"></textarea></label>
+    <label>NACE kodu<input id="nace" placeholder="49.39.03" autocomplete="off"></label>
+    <label>Tehlike sınıfı<select id="tehlike"><option>Az Tehlikeli</option><option>Tehlikeli</option><option>Çok Tehlikeli</option></select></label>
+    <label>SGK sicil no (T.C. veya vergi no)<input id="sgk" inputmode="numeric" autocomplete="off"></label>
+    <label>İşveren / işveren vekili<input id="isveren" autocomplete="off"></label>
+  </div>
+  <p class="not hata" id="noUyari" role="status" hidden>T.C. veya vergi numarası hatalı görünüyor. Evraktan kontrol et.</p>
+</section>
+<style>
+#liste{display:grid;gap:12px;margin:14px 0}
+.kisi{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:8px;padding:12px;background:var(--alan);border-radius:9px;align-items:center}
+.kisi input{margin:0}
+.kisi .sil{grid-column:2;grid-row:1;padding:0;font-size:22px}
+.alt{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
+.plaka{display:flex;border:2px solid #10203a;border-radius:7px;overflow:hidden;background:#fff}
+.plaka b{background:#0a4da3;color:#fff;font-size:13px;padding:0 6px;display:flex;align-items:flex-end;padding-bottom:3px}
+.plaka input{border:0;border-radius:0;background:#fff;color:#111;font:600 20px/1 "Barlow Semi Condensed",sans-serif;text-align:center;text-transform:uppercase}
+.kisi .yanlis{box-shadow:inset 0 0 0 2px #c4161c}
+@media(min-width:680px){.kisi{grid-template-columns:minmax(0,1.3fr) minmax(0,1.5fr) 46px}.alt{grid-column:2}.kisi .sil{grid-column:3}}
+</style>
+<section>
+  <h2>Şoförler ve plakalar</h2>
+  <button id="ekle" type="button">Elle satır ekle</button>
+  <div id="liste"></div>
+  <p class="not" id="ozet"></p>
+</section>
+<style>
+#olustur{width:100%;min-height:56px;font-size:19px;margin-top:14px}
+progress{width:100%;height:12px;margin-top:12px;accent-color:#0a4da3}
+#uyari{margin:12px 0 0;padding-left:20px}
+#dosyalar h3{font:700 19px "Barlow Semi Condensed",sans-serif;margin:20px 0 4px}
+.dosya{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--cizgi)}.dosya span{overflow-wrap:anywhere}.dosya button{flex:none}
+</style>
+<section style="border:0;padding-bottom:60px">
+  <h2>Belgeler</h2>
+  <p class="not" style="margin-top:0">Her şoför için 8 saatlik eğitim belgesi, her plaka için risk analizi ve acil durum planı. Hepsinin tarihi bugün: <b id="bugunYazi"></b></p>
+  <p class="not" id="kaseNot">Serhat Can Tutak'ın ve senin kaşen ile imzan bütün evraklara kendiliğinden eklenir.</p>
+  <button class="ana" id="olustur" type="button">Belgeleri oluştur</button>
+  <progress id="ilerle" max="1" value="0" hidden></progress>
+  <ul id="uyari" class="hata" role="alert"></ul>
+  <div id="sonuc" hidden>
+    <button class="ana" id="zip" type="button" style="width:100%;margin-top:14px">Hepsini ZIP indir</button>
+    <button id="tek" type="button" style="width:100%;margin-top:10px">Hepsini tek PDF indir</button>
+    <p class="not" id="indirNot" role="status"></p>
+    <div id="dosyalar"></div>
+  </div>
+</section>
+</main>
+<style>
+.kayit{border-top:1px solid var(--cizgi);padding:4px 0}
+.kayit summary{cursor:pointer;padding:10px 0;overflow-wrap:anywhere}
+.kayit summary b{font:700 20px/1.2 "Barlow Semi Condensed",sans-serif}
+.kayit summary span{display:block;color:var(--soluk);font-size:15px}
+.kayit summary i{font-style:normal;font-weight:600;color:var(--yazimavi)}
+.kayit .sira{margin:12px 0}
+</style>
+<main id="arsivSayfa" hidden>
+<section style="border:0;padding-bottom:60px">
+  <h2>Evrak arşivi</h2>
+  <label>Ara<input id="araKutu" type="search" autocomplete="off" placeholder="Firma, şoför, plaka, vergi no veya tarih"></label>
+  <p class="not" id="araNot" role="status"></p>
+  <div id="arsivListe"></div>
+  <button id="dahaFazla" type="button" hidden style="width:100%;margin-top:12px">Daha fazla göster</button>
+</section>
+</main>
+<script src="lib/pdf-lib.min.js"></script>
+<script src="lib/fontkit.umd.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script src="lib/tesseract.min.js"></script>
+<script src="sunucu.js"></script>
+<script src="belge.js"></script>
+<script src="oku.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
