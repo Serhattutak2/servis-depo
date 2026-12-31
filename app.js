@@ -76,7 +76,7 @@ $('sil').onclick = async () => {
 async function pdfResim(f) {
   const out = []; pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
   const d = await pdfjsLib.getDocument({ data:await f.arrayBuffer() }).promise;
-  for (let i = 1; i <= Math.min(d.numPages, 5); i++) {
+  for (let i = 1; i <= Math.min(d.numPages, 10); i++) {
     const p = await d.getPage(i), b = p.getViewport({ scale:1 }), v = p.getViewport({ scale:2200 / Math.max(b.width, b.height) }), c = el('canvas', { width:v.width, height:v.height });
     await p.render({ canvasContext:c.getContext('2d'), viewport:v }).promise;
     out.push(await new Promise(r => c.toBlob(r, 'image/jpeg', .92)));
@@ -118,13 +118,15 @@ let resimler = [];
 const kutu = $('yapistir');
 function resimCiz() {
   $('resimler').replaceChildren(...resimler.map((q, i) => {
-    const b = el('button', { type:'button', ariaLabel:q.f.name ? q.f.name + ' dosyasını çıkar' : 'Görseli çıkar' }, q.u ? el('img', { src:q.u, alt:'' }) : 'PDF', el('i', { textContent:'×' }));
+    const b = el('button', { type:'button', ariaLabel:q.f.name ? q.f.name + ' dosyasını çıkar' : 'Görseli çıkar' }, q.u ? el('img', { src:q.u, alt:'' }) : el('span', { textContent:'PDF ' + (q.f.name || '').replace(/\.pdf$/i, '').slice(0, 22) }), el('i', { textContent:'×' }));
     b.onclick = () => { if (q.u) URL.revokeObjectURL(q.u); resimler.splice(i, 1); resimCiz(); };
     return b;
   }));
 }
+const pdfMi = f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name || '');
 function resimEkle(l) {
-  l.filter(f => /^image\//.test(f.type) || /pdf$/i.test(f.type || f.name)).forEach(f => resimler.push({ f, u:/^image\//.test(f.type) ? URL.createObjectURL(f) : '' }));
+  if (l.some(f => !/^image\//.test(f.type) && !pdfMi(f))) { $('levhaNot').className = 'not hata'; $('levhaNot').textContent = 'Yalnızca fotoğraf ve PDF eklenebilir.'; }
+  l.filter(f => /^image\//.test(f.type) || pdfMi(f)).forEach(f => resimler.push({ f, u:/^image\//.test(f.type) ? URL.createObjectURL(f) : '' }));
   resimCiz();
 }
 // Bazı telefonlar görseli dosya yerine kutunun içine <img> olarak bırakır
@@ -150,6 +152,8 @@ document.addEventListener('paste', e => {
   else setTimeout(kutudanAl, 60);
 });
 kutu.addEventListener('input', () => { if (kutu.querySelector('img')) kutudanAl(); if (!kutu.textContent.trim()) kutu.textContent = ''; });
+kutu.addEventListener('dragover', e => { e.preventDefault(); kutu.classList.add('uste'); }); kutu.addEventListener('dragleave', () => kutu.classList.remove('uste'));
+kutu.addEventListener('drop', e => { kutu.classList.remove('uste'); if (e.dataTransfer.files.length) { e.preventDefault(); resimEkle([...e.dataTransfer.files]); } });
 $('levha').onchange = () => { resimEkle([...$('levha').files]); $('levha').value = ''; };
 
 $('tara').onclick = async () => {
@@ -162,17 +166,24 @@ $('tara').onclick = async () => {
   let tamam = false;
   try {
     await kaydet();
-    const parca = yazi ? [Oku.ayristir(yazi, false)] : []; let i = 0;
+    const parca = yazi ? [Oku.metin(yazi)] : [], sorun = []; let i = 0;
     for (const f of dosyaList) {
       $('tara').textContent = `Taranıyor ${++i} / ${dosyaList.length}`;
-      const t = /pdf$/i.test(f.type || f.name) ? await Oku.pdf(f, pdfResim) : await Oku.gorsel(await fotoResim(f));
-      parca.push(Oku.ayristir(t, true));
+      try { parca.push(...(pdfMi(f) ? await Oku.pdf(f, pdfResim) : [await Oku.gorsel(await fotoResim(f))])); }
+      catch (e) {
+        console.error(e); const ad = f.name || `${i}. görsel`;
+        sorun.push(e && e.name === 'PasswordException' ? ad + ' şifreli, şifresiz PDF ekle' : /\.hei[cf]$/i.test(ad) ? ad + ' açılamadı, JPG olarak ya da ekran görüntüsü alarak ekle' : ad + ' açılamadı');
+      }
     }
-    // Vergi levhasındaki bilgi mesajdakinden önce gelir
-    parca.sort((a, b) => !!b.tcNo + !!b.vergiNo - !!a.tcNo - !!a.vergiNo);
+    $('ham').value = parca.map(p => p.ham).filter(Boolean).join('\n\n'); $('hamKutu').hidden = !$('ham').value;
+    if (!parca.length) { not.textContent = sorun.join('; ') + '.'; not.classList.add('hata'); return; }
+    // Önce vergi levhası, sonra ruhsat, sonra mesaj
+    const sira = { levha:0, ruhsat:1, mesaj:2, ehliyet:3 }; parca.sort((a, b) => sira[a.tur] - sira[b.tur]);
+    // Ruhsat sahibi başka biri olabilir; firma bilgisi levhadan veya mesajdan geldiyse ona karışmaz
+    if (parca.some(p => p.tur !== 'ruhsat' && p.unvan)) parca.forEach(p => { if (p.tur === 'ruhsat') p.unvan = p.isveren = p.adres = p.vergiNo = p.tcNo = ''; });
     const r = { kayitlar:parca.flatMap(p => p.kayitlar || []) }; ['unvan', 'isveren', 'adres', 'nace', 'vergiNo', 'tcNo'].forEach(a => r[a] = (parca.find(p => p[a]) || {})[a] || '');
     const { eksik, belirsiz } = isle(r);
-    const uyari = [...new Set([...eksik, ...belirsiz])];
+    const uyari = [...new Set([...sorun, ...eksik, ...belirsiz])];
     not.textContent = uyari.length ? 'Okundu, harf hatası olabilir. ' + uyari.join('; ') + '. Eksikleri elle yaz.' : 'Okundu. Harf hatası olabilir, bilgileri evrakla karşılaştır.';
     if (uyari.length) not.classList.add('hata');
     tamam = true;

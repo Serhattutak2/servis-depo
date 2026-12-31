@@ -73,18 +73,21 @@ nav button[aria-current=true]{background:var(--bg);color:var(--ink)!important}
   #yapistir{min-height:120px;max-height:320px;overflow:auto;padding:11px 12px;font-size:16px;background:var(--bg);border:2px dashed var(--yazimavi);border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
   #yapistir:empty::before{content:attr(data-ipucu);color:var(--soluk)}
   #resimler{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  #resimler button span{padding:4px;overflow-wrap:anywhere;font-size:12px;line-height:1.2}
+  #yapistir.uste{background:var(--alan)}
   #resimler button{position:relative;padding:0;width:72px;height:72px;overflow:hidden;font-size:13px}
   #resimler img{width:100%;height:100%;object-fit:cover}
   #resimler i{position:absolute;right:0;top:0;background:#c4161c;color:#fff;font:600 16px/22px sans-serif;width:22px;border-radius:0 0 0 7px}
   </style>
-  <div id="yapistir" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Mesajı veya fotoğrafı yapıştır" data-ipucu="Basılı tut, Yapıştır de. WhatsApp mesajı, fotoğraf veya ekran görüntüsü olabilir."></div>
+  <div id="yapistir" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Mesajı veya fotoğrafı yapıştır" data-ipucu="Basılı tut, Yapıştır de. WhatsApp mesajı, fotoğraf veya ekran görüntüsü olabilir. Bilgisayarda dosyayı buraya sürükleyebilirsin."></div>
   <div id="resimler"></div>
-  <div class="sira" style="margin-top:10px"><label class="dugme" for="levha">Fotoğraf ekle</label><button id="metinBtn" type="button">Metin yaz</button><button class="ana" id="tara" type="button">Tara ve doldur</button><input type="file" id="levha" accept="image/*,application/pdf" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></div>
-  <p class="not" id="levhaNot" role="status">Aynı firmanın mesajını, vergi levhasını ve ruhsatlarını arka arkaya yapıştırıp bir kerede tarayabilirsin.</p>
+  <div class="sira" style="margin-top:10px"><label class="dugme" for="levha">Fotoğraf veya PDF ekle</label><button id="metinBtn" type="button">Metin yaz</button><button class="ana" id="tara" type="button">Tara ve doldur</button><input type="file" id="levha" accept="image/*,application/pdf,.pdf" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></div>
+  <p class="not" id="levhaNot" role="status">Aynı firmanın mesajını, vergi levhasını ve ruhsatlarını arka arkaya ekleyip bir kerede tarayabilirsin.</p>
+  <details id="hamKutu" hidden style="margin-top:8px"><summary style="cursor:pointer;padding:8px 0;font-weight:500">Okunan yazının tamamı</summary><textarea id="ham" rows="9" readonly aria-label="Okunan yazının tamamı"></textarea></details>
   <h2 style="margin-top:26px">Firma</h2>
   <div class="iki" style="margin-top:14px">
     <label style="grid-column:1/-1">Firma unvanı<input id="unvan" autocomplete="off"></label>
-    <label style="grid-column:1/-1">Adres<textarea id="adres" rows="2"></textarea></label>
+    <label style="grid-column:1/-1">Adres<textarea id="adres" rows="3"></textarea></label>
     <label>NACE kodu<input id="nace" placeholder="49.39.03" autocomplete="off"></label>
     <label>Tehlike sınıfı<select id="tehlike"><option>Az Tehlikeli</option><option>Tehlikeli</option><option>Çok Tehlikeli</option></select></label>
     <label>SGK sicil no (T.C. veya vergi no)<input id="sgk" inputmode="numeric" autocomplete="off"></label>
@@ -154,9 +157,9 @@ progress{width:100%;height:12px;margin-top:12px;accent-color:#0a4da3}
 <script src="lib/jszip.min.js"></script>
 <script src="lib/pdf.min.js"></script>
 <script src="lib/tesseract.min.js"></script>
-<script src="sunucu.js"></script>
-<script src="belge.js"></script>
-<script src="oku.js"></script>
-<script src="app.js"></script>
+<script src="sunucu.js?v=2"></script>
+<script src="belge.js?v=2"></script>
+<script src="oku.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
